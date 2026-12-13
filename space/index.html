@@ -3,36 +3,82 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>yupana-bench Leaderboard (v0.1 preliminary)</title>
+  <title>yupana-bench — Replay &amp; Leaderboard (v0.1 preliminary)</title>
   <style>
     :root {
       --bg: #ffffff;
       --surface: #f6f8fa;
+      --surface-2: #eef2f6;
       --border: #d0d7de;
       --text: #1f2328;
       --muted: #57606a;
       --accent: #0969da;
-      --accent-bg: #ddf4ff;
+      --accent-soft: #ddf4ff;
       --warn-bg: #fff8c5;
       --warn-border: #d4a72c;
       --warn-text: #4d2d00;
+      --ok-bg: #dafbe1;
+      --ok-text: #116329;
+      --ok-border: #2da44e;
+      --err-bg: #ffebe9;
+      --err-text: #a40e26;
+      --err-border: #cf222e;
+      --amber-bg: #fff1e5;
+      --amber-text: #953800;
+      --amber-border: #d15704;
       --row-hover: #f3f4f6;
       --code-bg: #eff1f3;
+      /* Original SVG board palette (light) */
+      --board-frame: #ebe4d5;
+      --board-cell: #faf7f0;
+      --board-cell-alt: #f3ede0;
+      --board-grid: #9e8f77;
+      --board-dot: #c4b59b;
+      --board-seed: #1b4965;
+      --board-seed-hi: #5fa8d3;
+      --board-badge-bg: #1f2328;
+      --board-badge-fg: #ffffff;
+      --board-active-row: #fff3b0;
+      --board-diff-stroke: #b42318;
+      --board-diff-fill: #fee4e2;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #0d1117;
         --surface: #161b22;
+        --surface-2: #1c2128;
         --border: #30363d;
         --text: #e6edf3;
         --muted: #8b949e;
         --accent: #58a6ff;
-        --accent-bg: #1f2d3d;
+        --accent-soft: #1f2d3d;
         --warn-bg: #2e2408;
         --warn-border: #9e6a03;
         --warn-text: #f2cc60;
+        --ok-bg: #12261e;
+        --ok-text: #56d364;
+        --ok-border: #2ea043;
+        --err-bg: #321619;
+        --err-text: #ff7b72;
+        --err-border: #f85149;
+        --amber-bg: #301e0f;
+        --amber-text: #ffa657;
+        --amber-border: #db6d28;
         --row-hover: #1c2128;
         --code-bg: #21262d;
+        /* Original SVG board palette (dark) */
+        --board-frame: #22272e;
+        --board-cell: #181d24;
+        --board-cell-alt: #1d232b;
+        --board-grid: #4b5563;
+        --board-dot: #4b5563;
+        --board-seed: #6cb6ff;
+        --board-seed-hi: #c6e2ff;
+        --board-badge-bg: #e6edf3;
+        --board-badge-fg: #0d1117;
+        --board-active-row: #2d2612;
+        --board-diff-stroke: #ff7b72;
+        --board-diff-fill: #3b1a1d;
       }
     }
     * { box-sizing: border-box; }
@@ -44,27 +90,13 @@
       line-height: 1.5;
     }
     .container {
-      max-width: 1120px;
+      max-width: 1180px;
       margin: 0 auto;
-      padding: 1.5rem 1rem 3rem;
+      padding: 1.25rem 1rem 3rem;
     }
-    header h1 {
-      margin: 0 0 0.35rem;
-      font-size: 1.75rem;
-      line-height: 1.25;
-    }
-    .subtitle {
-      margin: 0 0 1rem;
-      color: var(--muted);
-      font-size: 0.98rem;
-    }
-    .links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      margin-bottom: 1rem;
-      font-size: 0.92rem;
-    }
+    header h1 { margin: 0 0 0.3rem; font-size: 1.7rem; line-height: 1.25; }
+    .subtitle { margin: 0 0 0.85rem; color: var(--muted); font-size: 0.95rem; }
+    .links { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.9rem; font-size: 0.9rem; }
     .links a {
       color: var(--accent);
       text-decoration: none;
@@ -73,45 +105,40 @@
       border-radius: 6px;
       background: var(--surface);
     }
-    .links a:hover, .links a:focus-visible {
-      text-decoration: underline;
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
-    }
+    .links a:hover, .links a:focus-visible { text-decoration: underline; outline: 2px solid var(--accent); outline-offset: 1px; }
     .banner {
       background: var(--warn-bg);
       border: 1px solid var(--warn-border);
       color: var(--warn-text);
       border-radius: 8px;
-      padding: 0.85rem 1rem;
-      margin-bottom: 1rem;
-      font-size: 0.94rem;
+      padding: 0.75rem 0.95rem;
+      margin-bottom: 0.85rem;
+      font-size: 0.92rem;
     }
-    .banner strong { display: inline; }
     .meta-bar {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem 1.25rem;
-      font-size: 0.85rem;
+      gap: 0.4rem 1.15rem;
+      font-size: 0.84rem;
       color: var(--muted);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 0.65rem 0.9rem;
-      margin-bottom: 1.25rem;
+      padding: 0.55rem 0.85rem;
+      margin-bottom: 1rem;
     }
     code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 0.86em;
       background: var(--code-bg);
-      padding: 0.1rem 0.35rem;
+      padding: 0.1rem 0.3rem;
       border-radius: 4px;
       word-break: break-all;
     }
     .tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.4rem;
+      gap: 0.35rem;
       border-bottom: 1px solid var(--border);
       margin-bottom: 1rem;
     }
@@ -122,8 +149,8 @@
       border: 1px solid transparent;
       border-bottom: none;
       border-radius: 6px 6px 0 0;
-      padding: 0.55rem 0.95rem;
-      font-size: 0.94rem;
+      padding: 0.55rem 0.9rem;
+      font-size: 0.93rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -134,26 +161,228 @@
       margin-bottom: -1px;
       border-bottom: 1px solid var(--surface);
     }
-    .tabs button:focus-visible {
+    .tabs button:focus-visible, button:focus-visible, select:focus-visible {
       outline: 2px solid var(--accent);
-      outline-offset: -2px;
+      outline-offset: 1px;
     }
     .panel[hidden] { display: none; }
-    .controls {
-      margin-bottom: 0.85rem;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.92rem;
-    }
-    select {
+
+    /* Replay toolbar & cards */
+    .replay-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.65rem;
       background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.8rem;
+      margin-bottom: 0.85rem;
+    }
+    .ctrl-group { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.84rem; }
+    .ctrl-group label { font-weight: 600; color: var(--muted); }
+    select, .btn {
+      background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 0.35rem 0.6rem;
-      font-size: 0.92rem;
+      padding: 0.38rem 0.55rem;
+      font-size: 0.88rem;
     }
+    .btn { cursor: pointer; font-weight: 600; }
+    .btn:hover:not(:disabled) { background: var(--surface-2); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .nav-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .nav-bar select { flex: 1 1 260px; max-width: 460px; }
+    .nav-count { font-size: 0.85rem; color: var(--muted); margin-left: auto; }
+
+    .problem-header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .problem-eq { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 0.4rem; font-size: 0.82rem; }
+    .pill {
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .card-title { font-weight: 700; font-size: 0.98rem; margin: 0; }
+    .card-sub { font-size: 0.82rem; color: var(--muted); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 0.16rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .badge-correct { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-border); }
+    .badge-wrong_value, .badge-parse_failure { background: var(--err-bg); color: var(--err-text); border-color: var(--err-border); }
+    .badge-not_canonical, .badge-truncated, .badge-content_filter { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
+
+    .svg-wrap { width: 100%; max-width: 340px; margin: 0 auto; }
+    .svg-wrap svg { width: 100%; height: auto; display: block; }
+    .board-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.86rem;
+      padding-top: 0.35rem;
+      border-top: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+    .delta-ok { color: var(--ok-text); font-weight: 700; }
+    .delta-err { color: var(--err-text); font-weight: 700; }
+
+    /* Step player */
+    .trace-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem;
+      margin-bottom: 1rem;
+    }
+    .trace-disclaimer {
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin: 0 0 0.6rem;
+      padding: 0.45rem 0.65rem;
+      background: var(--bg);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+    }
+    .trace-layout {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      gap: 1rem;
+      align-items: start;
+    }
+    @media (max-width: 720px) {
+      .trace-layout { grid-template-columns: 1fr; }
+    }
+    .player-controls { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem; }
+    .step-status { font-weight: 700; font-size: 0.94rem; margin-bottom: 0.5rem; }
+    .trace-list {
+      max-height: 220px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      padding: 0.25rem;
+      list-style: none;
+      margin: 0;
+      font-size: 0.84rem;
+    }
+    .trace-list li button {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--text);
+      border: none;
+      padding: 0.32rem 0.5rem;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.84rem;
+    }
+    .trace-list li button[aria-current="step"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Digit-by-digit diff */
+    .digit-diff {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      align-items: center;
+      margin: 0.35rem 0;
+    }
+    .digit-box {
+      min-width: 2rem;
+      padding: 0.25rem 0.35rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.05rem;
+      font-weight: 700;
+      background: var(--bg);
+    }
+    .digit-match { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-text); }
+    .digit-miss { border: 2px dashed var(--err-border); background: var(--err-bg); color: var(--err-text); }
+    .digit-sub { display: block; font-size: 0.68rem; font-weight: 600; }
+
+    .state-notice {
+      padding: 0.75rem;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      background: var(--bg);
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    details {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      padding: 0.4rem 0.6rem;
+      font-size: 0.84rem;
+    }
+    summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+    pre.raw-resp {
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow-y: auto;
+      margin: 0.5rem 0 0;
+      font-size: 0.8rem;
+    }
+
+    /* Tables */
     .table-wrap {
       width: 100%;
       overflow-x: auto;
@@ -162,16 +391,11 @@
       margin-bottom: 1.25rem;
       background: var(--bg);
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-      text-align: left;
-    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: left; }
     caption {
       text-align: left;
       font-weight: 600;
-      padding: 0.65rem 0.85rem;
+      padding: 0.6rem 0.85rem;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       font-size: 0.92rem;
@@ -180,45 +404,41 @@
       background: var(--surface);
       color: var(--text);
       font-weight: 600;
-      padding: 0.6rem 0.75rem;
+      padding: 0.55rem 0.7rem;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
     tbody td, tbody th {
-      padding: 0.55rem 0.75rem;
+      padding: 0.5rem 0.7rem;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
     }
     tbody tr:last-child td, tbody tr:last-child th { border-bottom: none; }
     tbody tr:hover { background: var(--row-hover); }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .note {
-      font-size: 0.88rem;
-      color: var(--muted);
-      margin: 0.5rem 0 1.25rem;
-    }
+    .note { font-size: 0.86rem; color: var(--muted); margin: 0.4rem 0 1rem; }
     footer {
       margin-top: 2rem;
       padding-top: 1rem;
       border-top: 1px solid var(--border);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       color: var(--muted);
     }
     .error-box {
       padding: 1rem;
-      border: 1px solid #cf222e;
+      border: 1px solid var(--err-border);
       border-radius: 8px;
-      color: #cf222e;
-      background: var(--surface);
+      color: var(--err-text);
+      background: var(--err-bg);
     }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>yupana-bench Leaderboard</h1>
+      <h1>yupana-bench Replay &amp; Leaderboard</h1>
       <p class="subtitle">
-        Comparing LLM addition across standard decimal notation and 5&times;4 Inca yupana board states
+        Interactive board replay and evaluation for 5&times;4 Inca yupana addition
         (<strong>Tawa Pukllay</strong> modern pedagogical method, Dhavit Prem — not a claim about the historical Inca algorithm).
       </p>
       <nav class="links" aria-label="Project links">
@@ -239,15 +459,79 @@
       <span>Loading bundled <code>results.json</code>&hellip;</span>
     </div>
 
-    <div class="tabs" role="tablist" aria-label="Leaderboard views">
-      <button role="tab" id="tab-leaderboard" aria-controls="panel-leaderboard" aria-selected="true" type="button">Leaderboard</button>
+    <div class="tabs" role="tablist" aria-label="Space views">
+      <button role="tab" id="tab-replay" aria-controls="panel-replay" aria-selected="true" type="button">Replay</button>
+      <button role="tab" id="tab-leaderboard" aria-controls="panel-leaderboard" aria-selected="false" type="button">Leaderboard</button>
       <button role="tab" id="tab-paired" aria-controls="panel-paired" aria-selected="false" type="button">Paired Analysis</button>
       <button role="tab" id="tab-slices" aria-controls="panel-slices" aria-selected="false" type="button">Difficulty &amp; Carries</button>
       <button role="tab" id="tab-metadata" aria-controls="panel-metadata" aria-selected="false" type="button">Run Metadata</button>
     </div>
 
     <main id="main-content">
-      <section id="panel-leaderboard" class="panel" role="tabpanel" aria-labelledby="tab-leaderboard">
+      <!-- TAB 1: REPLAY (Primary Feature) -->
+      <section id="panel-replay" class="panel" role="tabpanel" aria-labelledby="tab-replay">
+        <div class="replay-controls" aria-label="Replay filters">
+          <div class="ctrl-group">
+            <label for="f-task">Task</label>
+            <select id="f-task">
+              <option value="yupana_simplify">yupana_simplify (stacked &rarr; canonical)</option>
+              <option value="yupana_to_decimal">yupana_to_decimal (boards &rarr; sum)</option>
+            </select>
+          </div>
+          <div class="ctrl-group">
+            <label for="f-diff">Difficulty (lazy-loaded)</label>
+            <select id="f-diff">
+              <option value="easy">easy (2x2)</option>
+              <option value="medium">medium (3x3)</option>
+              <option value="hard" selected>hard (5x3, &le;99,999)</option>
+            </select>
+          </div>
+          <div class="ctrl-group">
+            <label for="f-carries">Carries bin</label>
+            <select id="f-carries">
+              <option value="all">All carries</option>
+              <option value="0-1">0&ndash;1 carries</option>
+              <option value="2">2 carries</option>
+              <option value="3">3 carries</option>
+              <option value="4+">4+ carries</option>
+            </select>
+          </div>
+          <div class="ctrl-group">
+            <label for="f-model">Filter model</label>
+            <select id="f-model">
+              <option value="any">Any model</option>
+            </select>
+          </div>
+          <div class="ctrl-group">
+            <label for="f-status">Status</label>
+            <select id="f-status">
+              <option value="all">All statuses</option>
+              <option value="any_failure">Any failure</option>
+              <option value="correct">correct</option>
+              <option value="wrong_value">wrong_value</option>
+              <option value="not_canonical">not_canonical</option>
+              <option value="parse_failure">parse_failure</option>
+              <option value="truncated">truncated</option>
+              <option value="content_filter">content_filter</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="nav-bar" aria-label="Pair navigation">
+          <button id="btn-prev" class="btn" type="button" title="Previous pair (Left Arrow)">&larr; Prev</button>
+          <select id="f-pair" aria-label="Select pair_id"></select>
+          <button id="btn-next" class="btn" type="button" title="Next pair (Right Arrow)">Next &rarr;</button>
+          <button id="btn-rand" class="btn btn-primary" type="button" title="Random pair (R)">Random</button>
+          <span class="nav-count" id="nav-count"></span>
+        </div>
+
+        <div id="replay-stage" aria-live="polite">
+          <p class="note">Loading public test viewer data&hellip;</p>
+        </div>
+      </section>
+
+      <!-- TAB 2: LEADERBOARD -->
+      <section id="panel-leaderboard" class="panel" role="tabpanel" aria-labelledby="tab-leaderboard" hidden>
         <div class="table-wrap">
           <table>
             <caption>Public Test Split Results (<code>data/test.jsonl</code>, public data only)</caption>
@@ -268,8 +552,9 @@
         </div>
       </section>
 
+      <!-- TAB 3: PAIRED ANALYSIS -->
       <section id="panel-paired" class="panel" role="tabpanel" aria-labelledby="tab-paired" hidden>
-        <div class="controls">
+        <div class="nav-bar">
           <label for="paired-scope"><strong>Difficulty scope:</strong></label>
           <select id="paired-scope">
             <option value="overall">overall (all 300 pairs)</option>
@@ -302,6 +587,7 @@
         </p>
       </section>
 
+      <!-- TAB 4: DIFFICULTY & CARRIES -->
       <section id="panel-slices" class="panel" role="tabpanel" aria-labelledby="tab-slices" hidden>
         <div class="table-wrap">
           <table>
@@ -317,7 +603,6 @@
             <tbody id="tbody-difficulty"></tbody>
           </table>
         </div>
-
         <div class="table-wrap">
           <table>
             <caption>Headline Accuracy by Base-10 Column Carries Bin (95% Wilson CI)</caption>
@@ -333,7 +618,6 @@
             <tbody id="tbody-carries"></tbody>
           </table>
         </div>
-
         <div class="table-wrap">
           <table>
             <caption><code>yupana_simplify</code> Failure Taxonomy (n = 300 per model)</caption>
@@ -354,6 +638,7 @@
         </div>
       </section>
 
+      <!-- TAB 5: RUN METADATA -->
       <section id="panel-metadata" class="panel" role="tabpanel" aria-labelledby="tab-metadata" hidden>
         <div class="table-wrap">
           <table>
@@ -383,6 +668,36 @@
   <script>
     "use strict";
 
+    const ROWS = [10000, 1000, 100, 10, 1];
+    const COLS = [5, 3, 2, 1];
+    const SVG_NS = "http://www.w3.org/2000/svg";
+
+    // Original geometric reference dot layouts inside each 56x46 cell.
+    const REF_DOTS = {
+      5: [[16, 13], [40, 13], [28, 23], [16, 33], [40, 33]],
+      3: [[17, 14], [28, 23], [39, 32]],
+      2: [[28, 15], [28, 31]],
+      1: [[28, 23]],
+    };
+
+    const STATUS_META = {
+      correct: { icon: "✓", label: "correct" },
+      wrong_value: { icon: "✗", label: "wrong_value" },
+      not_canonical: { icon: "≠", label: "not_canonical" },
+      parse_failure: { icon: "?", label: "parse_failure" },
+      truncated: { icon: "✂", label: "truncated" },
+      content_filter: { icon: "⊘", label: "content_filter" },
+    };
+
+    const state = {
+      resultsData: null,
+      cache: {},          // difficulty -> payload
+      filtered: [],
+      currentIndex: 0,
+      traceStep: 0,
+      playTimer: null,
+    };
+
     function fmtAccCi(s) {
       if (!s || s.accuracy === null || s.accuracy === undefined) return "N/A";
       const acc = (s.accuracy * 100).toFixed(1) + "%";
@@ -391,143 +706,597 @@
       if (!ci || ci[0] === null || ci[1] === null) return `${acc} (n=${n})`;
       return `${acc} [${(ci[0] * 100).toFixed(1)}, ${(ci[1] * 100).toFixed(1)}] (n=${n})`;
     }
-
-    function fmtPct(v) {
-      if (v === null || v === undefined) return "N/A";
-      return (v * 100).toFixed(1) + "%";
+    function fmtPct(v) { return (v === null || v === undefined) ? "N/A" : (v * 100).toFixed(1) + "%"; }
+    function fmtInt(v) { return (v === null || v === undefined) ? "0" : Number(v).toLocaleString("en-US"); }
+    function boardValue(grid) {
+      let total = 0;
+      for (let r = 0; r < ROWS.length; r++) {
+        for (let c = 0; c < COLS.length; c++) {
+          total += grid[r][c] * ROWS[r] * COLS[c];
+        }
+      }
+      return total;
     }
 
-    function fmtInt(v) {
-      if (v === null || v === undefined) return "0";
-      return Number(v).toLocaleString("en-US");
+    function el(tag, attrs = {}, text = null) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v !== null && v !== undefined) node.setAttribute(k, String(v));
+      }
+      if (text !== null) node.textContent = String(text);
+      return node;
     }
 
-    function makeCell(text, cls) {
-      const td = document.createElement("td");
-      td.textContent = String(text);
-      if (cls) td.className = cls;
-      return td;
+    function svgEl(tag, attrs = {}, text = null) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v !== null && v !== undefined) node.setAttribute(k, String(v));
+      }
+      if (text !== null) node.textContent = String(text);
+      return node;
     }
 
-    function makeHeaderCell(text) {
-      const th = document.createElement("th");
-      th.scope = "row";
-      th.textContent = String(text);
-      return th;
+    function makeBadge(status) {
+      const m = STATUS_META[status] || { icon: "•", label: status || "unknown" };
+      return el("span", { class: `badge badge-${status || "unknown"}` }, `${m.icon} ${m.label}`);
     }
 
-    async function sha256Hex(arrayBuffer) {
-      const digest = await crypto.subtle.digest("SHA-256", arrayBuffer);
-      return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-    }
+    function renderBoardSVG(grid, opts = {}) {
+      const { refGrid = null, activeRow = null, title = "Yupana board" } = opts;
+      const labelW = 56, headerH = 26, cellW = 56, cellH = 46, pad = 6;
+      const totalW = labelW + cellW * 4 + pad * 2;
+      const totalH = headerH + cellH * 5 + pad * 2;
 
-    function renderLeaderboard(models) {
-      const tbody = document.getElementById("tbody-leaderboard");
-      tbody.textContent = "";
-      const sorted = [...models].sort((a, b) => {
-        const ay = a.by_task?.yupana_to_decimal?.accuracy ?? -1;
-        const by = b.by_task?.yupana_to_decimal?.accuracy ?? -1;
-        if (by !== ay) return by - ay;
-        return (b.overall?.accuracy ?? -1) - (a.overall?.accuracy ?? -1);
+      const svg = svgEl("svg", {
+        viewBox: `0 0 ${totalW} ${totalH}`,
+        role: "img",
+        "aria-label": `${title}, value ${fmtInt(boardValue(grid))}`,
       });
-      sorted.forEach((m, idx) => {
-        const tr = document.createElement("tr");
-        const tokens = m.token_totals?.total_tokens ?? ((m.total_input_tokens ?? 0) + (m.total_output_tokens ?? 0));
-        const trunc = m.truncation_count ?? m.overall?.n_truncated ?? 0;
-        const apiErr = m.api_error_count ?? m.overall?.n_api_error ?? 0;
-        tr.appendChild(makeCell(idx + 1, "num"));
-        tr.appendChild(makeHeaderCell(m.model_id || m.name));
-        tr.appendChild(makeCell(fmtAccCi(m.by_task?.yupana_to_decimal)));
-        tr.appendChild(makeCell(fmtAccCi(m.by_task?.yupana_simplify)));
-        tr.appendChild(makeCell(fmtAccCi(m.by_task?.decimal_to_decimal)));
-        tr.appendChild(makeCell(fmtAccCi(m.overall)));
-        tr.appendChild(makeCell(`${trunc} / ${apiErr}`, "num"));
-        tr.appendChild(makeCell(fmtInt(tokens), "num"));
-        tbody.appendChild(tr);
+
+      // Outer wooden/slate frame
+      svg.appendChild(svgEl("rect", {
+        x: 1, y: 1, width: totalW - 2, height: totalH - 2, rx: 8,
+        fill: "var(--board-frame)", stroke: "var(--board-grid)", "stroke-width": 1.5,
+      }));
+
+      // Column headers (5, 3, 2, 1)
+      COLS.forEach((col, cIdx) => {
+        const cx = pad + labelW + cIdx * cellW + cellW / 2;
+        svg.appendChild(svgEl("text", {
+          x: cx, y: pad + 17, "text-anchor": "middle",
+          fill: "var(--text)", "font-size": 13, "font-weight": 700,
+        }, String(col)));
       });
+
+      // 5 rows x 4 columns
+      ROWS.forEach((rowVal, rIdx) => {
+        const y = pad + headerH + rIdx * cellH;
+        const isActiveRow = activeRow !== null && activeRow === rowVal;
+
+        // Row label
+        svg.appendChild(svgEl("text", {
+          x: pad + labelW - 8, y: y + cellH / 2 + 4, "text-anchor": "end",
+          fill: isActiveRow ? "var(--accent)" : "var(--text)",
+          "font-size": 12, "font-weight": isActiveRow ? 800 : 600,
+        }, String(rowVal)));
+
+        COLS.forEach((colVal, cIdx) => {
+          const x = pad + labelW + cIdx * cellW;
+          const cnt = grid[rIdx][cIdx];
+          const refCnt = refGrid ? refGrid[rIdx][cIdx] : cnt;
+          const differs = refGrid !== null && cnt !== refCnt;
+
+          const seedWord = cnt === 1 ? "1 seed" : `${cnt} seeds`;
+          const diffAria = differs ? `, differs from reference: expected ${refCnt}` : "";
+          const g = svgEl("g", {
+            role: "img",
+            tabindex: "0",
+            "aria-label": `row ${rowVal}, column ${colVal}, ${seedWord}${diffAria}`,
+          });
+
+          const baseFill = isActiveRow
+            ? "var(--board-active-row)"
+            : ((rIdx + cIdx) % 2 === 0 ? "var(--board-cell)" : "var(--board-cell-alt)");
+
+          g.appendChild(svgEl("rect", {
+            x: x + 1, y: y + 1, width: cellW - 2, height: cellH - 2, rx: 4,
+            fill: differs ? "var(--board-diff-fill)" : baseFill,
+            stroke: differs ? "var(--board-diff-stroke)" : "var(--board-grid)",
+            "stroke-width": differs ? 2.2 : 1,
+            "stroke-dasharray": differs ? "4 2" : null,
+          }));
+
+          // Engraved reference dots
+          for (const [dx, dy] of REF_DOTS[colVal]) {
+            g.appendChild(svgEl("circle", {
+              cx: x + dx, cy: y + dy, r: 2.3, fill: "var(--board-dot)",
+            }));
+          }
+
+          // Seeds
+          if (cnt === 1) {
+            g.appendChild(svgEl("circle", {
+              cx: x + cellW / 2, cy: y + cellH / 2, r: 10.5,
+              fill: "var(--board-seed)", stroke: "var(--bg)", "stroke-width": 1.5,
+            }));
+            g.appendChild(svgEl("circle", {
+              cx: x + cellW / 2 - 3, cy: y + cellH / 2 - 3, r: 2.6,
+              fill: "var(--board-seed-hi)", opacity: "0.75",
+            }));
+          } else if (cnt >= 2) {
+            // Draw up to 3 slightly offset stacked circles + count badge
+            const nDraw = Math.min(cnt, 3);
+            for (let k = 0; k < nDraw; k++) {
+              const ox = (k - (nDraw - 1) / 2) * 7;
+              const oy = (k % 2 === 0 ? -2 : 2);
+              g.appendChild(svgEl("circle", {
+                cx: x + cellW / 2 + ox, cy: y + cellH / 2 + oy, r: 8.5,
+                fill: "var(--board-seed)", stroke: "var(--bg)", "stroke-width": 1.4,
+              }));
+            }
+            // High-contrast count badge
+            g.appendChild(svgEl("rect", {
+              x: x + cellW - 22, y: y + cellH - 16, width: 19, height: 13, rx: 6,
+              fill: "var(--board-badge-bg)",
+            }));
+            g.appendChild(svgEl("text", {
+              x: x + cellW - 12.5, y: y + cellH - 6.5, "text-anchor": "middle",
+              fill: "var(--board-badge-fg)", "font-size": 9.5, "font-weight": 800,
+            }, `×${cnt}`));
+          }
+
+          // Accessible diff icon (+ / - / ≠)
+          if (differs) {
+            const sym = cnt > refCnt ? "+" : (cnt < refCnt ? "−" : "≠");
+            g.appendChild(svgEl("rect", {
+              x: x + 3, y: y + 3, width: 13, height: 13, rx: 3,
+              fill: "var(--board-diff-stroke)",
+            }));
+            g.appendChild(svgEl("text", {
+              x: x + 9.5, y: y + 13, "text-anchor": "middle",
+              fill: "#ffffff", "font-size": 11, "font-weight": 800,
+            }, sym));
+          }
+
+          svg.appendChild(g);
+        });
+      });
+
+      return svg;
     }
 
-    function renderPaired(models, scope) {
-      const tbody = document.getElementById("tbody-paired");
-      tbody.textContent = "";
-      models.forEach((m) => {
-        const paired = m.paired_yupana_vs_decimal || {};
-        const b = scope === "overall" ? paired.overall : paired.by_difficulty?.[scope];
-        if (!b) return;
-        const gap = b.accuracy_gap === null || b.accuracy_gap === undefined
-          ? "N/A"
-          : `${b.accuracy_gap >= 0 ? "+" : ""}${(b.accuracy_gap * 100).toFixed(1)} pp`;
-        const pVal = b.mcnemar_exact_p === 0 ? "< 1e-6" : String(b.mcnemar_exact_p);
-        const tr = document.createElement("tr");
-        tr.appendChild(makeHeaderCell(m.model_id || m.name));
-        tr.appendChild(makeCell(b.n_pairs_completed ?? 0, "num"));
-        tr.appendChild(makeCell(b.n_pairs_excluded_truncated ?? 0, "num"));
-        tr.appendChild(makeCell(fmtPct(b.yupana_accuracy), "num"));
-        tr.appendChild(makeCell(fmtPct(b.decimal_accuracy), "num"));
-        tr.appendChild(makeCell(gap, "num"));
-        tr.appendChild(makeCell(b.decimal_only_correct ?? 0, "num"));
-        tr.appendChild(makeCell(b.yupana_only_correct ?? 0, "num"));
-        tr.appendChild(makeCell(pVal, "num"));
-        tbody.appendChild(tr);
-      });
+    function renderBoardCard({ title, subtitle, badge = null, grid, refGrid = null, targetVal, activeRow = null, extraEl = null }) {
+      const card = el("article", { class: "card" });
+      const head = el("div", { class: "card-head" });
+      const titleWrap = el("div");
+      titleWrap.appendChild(el("h3", { class: "card-title" }, title));
+      if (subtitle) titleWrap.appendChild(el("div", { class: "card-sub" }, subtitle));
+      head.appendChild(titleWrap);
+      if (badge) head.appendChild(badge);
+      card.appendChild(head);
+
+      const wrap = el("div", { class: "svg-wrap" });
+      wrap.appendChild(renderBoardSVG(grid, { refGrid, activeRow, title }));
+      card.appendChild(wrap);
+
+      const val = boardValue(grid);
+      const diff = val - targetVal;
+      const foot = el("div", { class: "board-footer" });
+      foot.appendChild(el("span", {}, `Value: ${fmtInt(val)}`));
+      const deltaSpan = el(
+        "span",
+        { class: diff === 0 ? "delta-ok" : "delta-err" },
+        diff === 0 ? "Δ = 0 (exact)" : `Δ = ${diff > 0 ? "+" : ""}${fmtInt(diff)}`
+      );
+      foot.appendChild(deltaSpan);
+      card.appendChild(foot);
+
+      if (extraEl) card.appendChild(extraEl);
+      return card;
     }
 
-    function renderSlices(models) {
+    function renderRawDetails(entry) {
+      const det = el("details");
+      det.appendChild(el("summary", {}, "Raw model response & details"));
+      const metaLine = `parse_mode=${entry.parse_mode ?? "N/A"} | finish_reason=${entry.finish_reason ?? "N/A"} | tokens=${fmtInt(entry.tokens?.total ?? 0)}`;
+      det.appendChild(el("div", { class: "note", style: "margin:0.4rem 0 0;" }, metaLine));
+      const rawText = entry.raw_response
+        ? entry.raw_response
+        : (entry.error
+            ? entry.error
+            : "Raw response text was not saved in the v0.1.0 run (evaluate.py now logs raw_response for future runs).");
+      det.appendChild(el("pre", { class: "raw-resp" }, rawText));
+      return det;
+    }
+
+    function renderDigitDiff(expected, predicted) {
+      const wrap = el("div", { class: "digit-diff", role: "group", "aria-label": `Digit diff: expected ${expected}, predicted ${predicted ?? "none"}` });
+      if (predicted === null || predicted === undefined) {
+        wrap.appendChild(el("span", { class: "note" }, "No integer parsed."));
+        return wrap;
+      }
+      const expStr = String(expected);
+      const predStr = String(predicted);
+      const width = Math.max(expStr.length, predStr.length);
+      const ePad = expStr.padStart(width, " ");
+      const pPad = predStr.padStart(width, " ");
+
+      for (let i = 0; i < width; i++) {
+        const ec = ePad[i];
+        const pc = pPad[i];
+        const ok = ec === pc;
+        const box = el("div", {
+          class: `digit-box ${ok ? "digit-match" : "digit-miss"}`,
+          "aria-label": ok ? `digit ${pc}, matches` : `predicted ${pc.trim() || "blank"}, expected ${ec.trim() || "blank"}`,
+        });
+        box.appendChild(el("span", {}, pc === " " ? "∅" : pc));
+        box.appendChild(el("span", { class: "digit-sub" }, ok ? "✓" : `×(${ec === " " ? "∅" : ec})`));
+        wrap.appendChild(box);
+      }
+      return wrap;
+    }
+
+    function stopPlayback() {
+      if (state.playTimer !== null) {
+        clearInterval(state.playTimer);
+        state.playTimer = null;
+      }
+    }
+
+    function renderReplayStage() {
+      stopPlayback();
+      const stage = document.getElementById("replay-stage");
+      stage.textContent = "";
+
+      if (!state.filtered.length) {
+        stage.appendChild(el("div", { class: "state-notice" }, "No pairs match the selected filters."));
+        return;
+      }
+
+      const item = state.filtered[state.currentIndex];
+      const task = document.getElementById("f-task").value;
+      const modelsList = state.cache[item.difficulty]?.models || [];
+
+      // Problem summary header
+      const ph = el("div", { class: "problem-header" });
+      ph.appendChild(el("div", { class: "problem-eq" }, `${item.addends.map(fmtInt).join(" + ")} = ${fmtInt(item.answer)}`));
+      const pills = el("div", { class: "pill-row" });
+      pills.appendChild(el("span", { class: "pill" }, item.pair_id));
+      pills.appendChild(el("span", { class: "pill" }, `${item.difficulty} (${item.difficulty_spec})`));
+      pills.appendChild(el("span", { class: "pill" }, `carries: ${item.carries} (bin ${item.carries_bin})`));
+      ph.appendChild(pills);
+      stage.appendChild(ph);
+
+      if (task === "yupana_simplify") {
+        // 1. Reference trace step player
+        const trace = item.reference_trace || [];
+        state.traceStep = 0;
+
+        const traceBox = el("section", { class: "trace-box", "aria-label": "Reference trace player" });
+        traceBox.appendChild(el("p", { class: "trace-disclaimer" },
+          "Reference solution. Models return only the final board, not their moves."
+        ));
+
+        const tLayout = el("div", { class: "trace-layout" });
+        const svgSlot = el("div", { class: "svg-wrap" });
+        const rightCol = el("div");
+        const stepTitle = el("div", { class: "step-status", "aria-live": "polite" });
+
+        const pCtrls = el("div", { class: "player-controls" });
+        const bStart = el("button", { class: "btn", type: "button" }, "⏮ Start");
+        const bBack = el("button", { class: "btn", type: "button" }, "◀ Step");
+        const bPlay = el("button", { class: "btn btn-primary", type: "button" }, "▶ Play");
+        const bFwd = el("button", { class: "btn", type: "button" }, "Step ▶");
+        const bEnd = el("button", { class: "btn", type: "button" }, "⏭ Final");
+        pCtrls.append(bStart, bBack, bPlay, bFwd, bEnd);
+
+        const stepList = el("ol", { class: "trace-list", "aria-label": "Reference moves" });
+
+        function updateTraceView(idx) {
+          state.traceStep = Math.max(0, Math.min(trace.length - 1, idx));
+          const st = trace[state.traceStep];
+          svgSlot.textContent = "";
+          svgSlot.appendChild(renderBoardSVG(st.board, {
+            activeRow: st.row,
+            title: `Reference step ${st.step}: ${st.move}`,
+          }));
+          const rowInfo = st.row ? ` (row ${st.row})` : "";
+          stepTitle.textContent = `Step ${st.step} / ${trace.length - 1} — ${st.move}${rowInfo}: ${st.description}`;
+          bStart.disabled = state.traceStep === 0;
+          bBack.disabled = state.traceStep === 0;
+          bFwd.disabled = state.traceStep === trace.length - 1;
+          bEnd.disabled = state.traceStep === trace.length - 1;
+          stepList.querySelectorAll("button").forEach((btn, i) => {
+            if (i === state.traceStep) btn.setAttribute("aria-current", "step");
+            else btn.removeAttribute("aria-current");
+          });
+        }
+
+        trace.forEach((st, i) => {
+          const li = el("li");
+          const rowTxt = st.row ? ` [row ${st.row}]` : "";
+          const btn = el("button", { type: "button" }, `${st.step}. ${st.move}${rowTxt} — ${st.description}`);
+          btn.addEventListener("click", () => { stopPlayback(); bPlay.textContent = "▶ Play"; updateTraceView(i); });
+          li.appendChild(btn);
+          stepList.appendChild(li);
+        });
+
+        bStart.addEventListener("click", () => { stopPlayback(); bPlay.textContent = "▶ Play"; updateTraceView(0); });
+        bBack.addEventListener("click", () => { stopPlayback(); bPlay.textContent = "▶ Play"; updateTraceView(state.traceStep - 1); });
+        bFwd.addEventListener("click", () => { stopPlayback(); bPlay.textContent = "▶ Play"; updateTraceView(state.traceStep + 1); });
+        bEnd.addEventListener("click", () => { stopPlayback(); bPlay.textContent = "▶ Play"; updateTraceView(trace.length - 1); });
+        bPlay.addEventListener("click", () => {
+          if (state.playTimer !== null) {
+            stopPlayback();
+            bPlay.textContent = "▶ Play";
+            return;
+          }
+          if (state.traceStep >= trace.length - 1) updateTraceView(0);
+          bPlay.textContent = "⏸ Pause";
+          state.playTimer = setInterval(() => {
+            if (state.traceStep >= trace.length - 1) {
+              stopPlayback();
+              bPlay.textContent = "▶ Play";
+            } else {
+              updateTraceView(state.traceStep + 1);
+            }
+          }, 950);
+        });
+
+        rightCol.append(stepTitle, pCtrls, stepList);
+        tLayout.append(svgSlot, rightCol);
+        traceBox.appendChild(tLayout);
+        stage.appendChild(traceBox);
+        if (trace.length) updateTraceView(0);
+
+        // 2. Side-by-side: Reference Canonical Board + Each Model
+        const gridWrap = el("div", { class: "board-grid" });
+        gridWrap.appendChild(renderBoardCard({
+          title: "Reference Canonical Answer",
+          subtitle: "Unique minimum-seed Tawa Pukllay form",
+          badge: el("span", { class: "badge badge-correct" }, "★ reference"),
+          grid: item.answer_board,
+          targetVal: item.answer,
+        }));
+
+        modelsList.forEach((mInfo) => {
+          const entry = item.models?.[mInfo.model_id]?.yupana_simplify;
+          if (!entry) return;
+          if (entry.parsed_board) {
+            gridWrap.appendChild(renderBoardCard({
+              title: mInfo.model_id,
+              subtitle: `Tokens: ${fmtInt(entry.tokens?.total ?? 0)}`,
+              badge: makeBadge(entry.status),
+              grid: entry.parsed_board,
+              refGrid: item.answer_board,
+              targetVal: item.answer,
+              extraEl: renderRawDetails(entry),
+            }));
+          } else {
+            const card = el("article", { class: "card" });
+            const head = el("div", { class: "card-head" });
+            const tw = el("div");
+            tw.appendChild(el("h3", { class: "card-title" }, mInfo.model_id));
+            tw.appendChild(el("div", { class: "card-sub" }, `Tokens: ${fmtInt(entry.tokens?.total ?? 0)}`));
+            head.append(tw, makeBadge(entry.status));
+            card.appendChild(head);
+
+            let msg = "";
+            if (entry.status === "truncated") {
+              msg = "Response hit max_tokens before finishing the board (counted as failure in headline accuracy).";
+            } else if (entry.status === "content_filter") {
+              msg = "Prompt was blocked by the provider's content/usage-policy filter (HTTP 400; counted as failure in headline accuracy).";
+            } else if (entry.status === "parse_failure") {
+              msg = "Model response could not be parsed as a 5×4 yupana ASCII table.";
+            } else {
+              const pv = entry.parsed_value;
+              const delta = (pv !== null && pv !== undefined) ? pv - item.answer : null;
+              const deltaTxt = delta === null ? "" : ` (Δ = ${delta >= 0 ? "+" : ""}${fmtInt(delta)})`;
+              msg = `Parsed board value: ${fmtInt(pv)}${deltaTxt}. Exact cell-level grid was not saved in v0.1.0 logs; future runs with evaluate.py populate full cell diffs automatically.`;
+            }
+            card.appendChild(el("div", { class: "state-notice" }, msg));
+            card.appendChild(renderRawDetails(entry));
+            gridWrap.appendChild(card);
+          }
+        });
+        stage.appendChild(gridWrap);
+      } else {
+        // yupana_to_decimal view: show addend boards + model answers with digit-by-digit diff
+        const addendGrid = el("div", { class: "board-grid" });
+        item.addend_boards.forEach((bGrid, i) => {
+          addendGrid.appendChild(renderBoardCard({
+            title: `Addend Board ${i + 1}`,
+            subtitle: `Decimal addend: ${fmtInt(item.addends[i])}`,
+            grid: bGrid,
+            targetVal: item.addends[i],
+          }));
+        });
+        stage.appendChild(addendGrid);
+
+        const modelsGrid = el("div", { class: "board-grid" });
+        modelsList.forEach((mInfo) => {
+          const entry = item.models?.[mInfo.model_id]?.yupana_to_decimal;
+          if (!entry) return;
+          const card = el("article", { class: "card" });
+          const head = el("div", { class: "card-head" });
+          const tw = el("div");
+          tw.appendChild(el("h3", { class: "card-title" }, mInfo.model_id));
+          tw.appendChild(el("div", { class: "card-sub" }, `Tokens: ${fmtInt(entry.tokens?.total ?? 0)}`));
+          head.append(tw, makeBadge(entry.status));
+          card.appendChild(head);
+
+          if (entry.status === "truncated" || entry.status === "content_filter") {
+            card.appendChild(el("div", { class: "state-notice" },
+              entry.status === "truncated"
+                ? "Response hit max_tokens before emitting an answer."
+                : "Prompt was blocked by the provider's content filter."
+            ));
+          } else {
+            card.appendChild(el("div", { class: "card-sub" }, `Correct sum: ${fmtInt(item.answer)} | Model answer: ${entry.parsed_value !== null ? fmtInt(entry.parsed_value) : "N/A"}`));
+            card.appendChild(renderDigitDiff(item.answer, entry.parsed_value));
+            if (entry.parsed_value !== null && entry.parsed_value !== undefined) {
+              const diff = entry.parsed_value - item.answer;
+              card.appendChild(el("div", { class: diff === 0 ? "delta-ok" : "delta-err" },
+                diff === 0 ? "Δ = 0 (exact match)" : `Δ = ${diff > 0 ? "+" : ""}${fmtInt(diff)}`
+              ));
+            }
+          }
+          card.appendChild(renderRawDetails(entry));
+          modelsGrid.appendChild(card);
+        });
+        stage.appendChild(modelsGrid);
+      }
+    }
+
+    function applyReplayFilters(preservePairId = null) {
+      const diff = document.getElementById("f-diff").value;
+      const task = document.getElementById("f-task").value;
+      const cBin = document.getElementById("f-carries").value;
+      const mFilter = document.getElementById("f-model").value;
+      const sFilter = document.getElementById("f-status").value;
+      const payload = state.cache[diff];
+      if (!payload) return;
+
+      const modelIds = payload.models.map((m) => m.model_id);
+      state.filtered = payload.items.filter((item) => {
+        if (cBin !== "all" && item.carries_bin !== cBin) return false;
+        if (sFilter !== "all") {
+          const checkIds = mFilter === "any" ? modelIds : [mFilter];
+          const statuses = checkIds.map((id) => item.models?.[id]?.[task]?.status).filter(Boolean);
+          if (sFilter === "any_failure") {
+            if (!statuses.some((s) => s !== "correct")) return false;
+          } else if (!statuses.includes(sFilter)) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      const pairSel = document.getElementById("f-pair");
+      pairSel.textContent = "";
+      state.filtered.forEach((it, idx) => {
+        const opt = el("option", { value: String(idx) }, `${it.pair_id} (${it.addends.join("+")}=${it.answer})`);
+        pairSel.appendChild(opt);
+      });
+
+      let targetIdx = 0;
+      if (preservePairId) {
+        const found = state.filtered.findIndex((it) => it.pair_id === preservePairId);
+        if (found >= 0) targetIdx = found;
+      }
+      state.currentIndex = targetIdx;
+      pairSel.value = String(targetIdx);
+      document.getElementById("nav-count").textContent = state.filtered.length
+        ? `${state.currentIndex + 1} / ${state.filtered.length} matching pairs`
+        : "0 matching pairs";
+      document.getElementById("btn-prev").disabled = state.currentIndex <= 0;
+      document.getElementById("btn-next").disabled = state.currentIndex >= state.filtered.length - 1;
+      document.getElementById("btn-rand").disabled = state.filtered.length <= 1;
+
+      renderReplayStage();
+    }
+
+    async function loadDifficulty(diff) {
+      if (!state.cache[diff]) {
+        const stage = document.getElementById("replay-stage");
+        stage.textContent = `Loading viewer_data/${diff}.json…`;
+        const resp = await fetch(`./viewer_data/${diff}.json`, { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ./viewer_data/${diff}.json`);
+        state.cache[diff] = await resp.json();
+
+        // Populate model filter once
+        const mSel = document.getElementById("f-model");
+        if (mSel.options.length === 1) {
+          state.cache[diff].models.forEach((m) => {
+            mSel.appendChild(el("option", { value: m.model_id }, m.model_id));
+          });
+        }
+      }
+      applyReplayFilters();
+    }
+
+    // Summary tables (Tabs 2–5)
+    function makeCell(text, cls) { return el("td", cls ? { class: cls } : {}, text); }
+    function makeRowTh(text) { return el("th", { scope: "row" }, text); }
+
+    function renderTables(data) {
+      const models = data.models || [];
+      const tbLb = document.getElementById("tbody-leaderboard");
+      tbLb.textContent = "";
+      [...models].sort((a, b) => (b.by_task?.yupana_to_decimal?.accuracy ?? -1) - (a.by_task?.yupana_to_decimal?.accuracy ?? -1))
+        .forEach((m, idx) => {
+          const tr = el("tr");
+          const tok = m.token_totals?.total_tokens ?? ((m.total_input_tokens ?? 0) + (m.total_output_tokens ?? 0));
+          tr.append(
+            makeCell(idx + 1, "num"),
+            makeRowTh(m.model_id || m.name),
+            makeCell(fmtAccCi(m.by_task?.yupana_to_decimal)),
+            makeCell(fmtAccCi(m.by_task?.yupana_simplify)),
+            makeCell(fmtAccCi(m.by_task?.decimal_to_decimal)),
+            makeCell(fmtAccCi(m.overall)),
+            makeCell(`${m.truncation_count ?? 0} / ${m.api_error_count ?? 0}`, "num"),
+            makeCell(fmtInt(tok), "num")
+          );
+          tbLb.appendChild(tr);
+        });
+
+      const renderPaired = (scope) => {
+        const tb = document.getElementById("tbody-paired");
+        tb.textContent = "";
+        models.forEach((m) => {
+          const p = m.paired_yupana_vs_decimal || {};
+          const b = scope === "overall" ? p.overall : p.by_difficulty?.[scope];
+          if (!b) return;
+          const gap = b.accuracy_gap === null || b.accuracy_gap === undefined ? "N/A" : `${b.accuracy_gap >= 0 ? "+" : ""}${(b.accuracy_gap * 100).toFixed(1)} pp`;
+          const tr = el("tr");
+          tr.append(
+            makeRowTh(m.model_id || m.name),
+            makeCell(b.n_pairs_completed ?? 0, "num"),
+            makeCell(b.n_pairs_excluded_truncated ?? 0, "num"),
+            makeCell(fmtPct(b.yupana_accuracy), "num"),
+            makeCell(fmtPct(b.decimal_accuracy), "num"),
+            makeCell(gap, "num"),
+            makeCell(b.decimal_only_correct ?? 0, "num"),
+            makeCell(b.yupana_only_correct ?? 0, "num"),
+            makeCell(b.mcnemar_exact_p === 0 ? "< 1e-6" : String(b.mcnemar_exact_p), "num")
+          );
+          tb.appendChild(tr);
+        });
+      };
+      renderPaired("overall");
+      document.getElementById("paired-scope").addEventListener("change", (e) => renderPaired(e.target.value));
+
       const tdDiff = document.getElementById("tbody-difficulty");
       const tdCarr = document.getElementById("tbody-carries");
       const tdTax = document.getElementById("tbody-taxonomy");
-      tdDiff.textContent = "";
-      tdCarr.textContent = "";
-      tdTax.textContent = "";
-
+      const tdMeta = document.getElementById("tbody-metadata");
+      [tdDiff, tdCarr, tdTax, tdMeta].forEach((t) => { t.textContent = ""; });
       models.forEach((m) => {
-        const label = m.model_id || m.name;
-        const rDiff = document.createElement("tr");
-        rDiff.appendChild(makeHeaderCell(label));
-        rDiff.appendChild(makeCell(fmtAccCi(m.by_difficulty?.easy)));
-        rDiff.appendChild(makeCell(fmtAccCi(m.by_difficulty?.medium)));
-        rDiff.appendChild(makeCell(fmtAccCi(m.by_difficulty?.hard)));
-        tdDiff.appendChild(rDiff);
+        const lbl = m.model_id || m.name;
+        const r1 = el("tr");
+        r1.append(makeRowTh(lbl), makeCell(fmtAccCi(m.by_difficulty?.easy)), makeCell(fmtAccCi(m.by_difficulty?.medium)), makeCell(fmtAccCi(m.by_difficulty?.hard)));
+        tdDiff.appendChild(r1);
 
-        const rCarr = document.createElement("tr");
-        rCarr.appendChild(makeHeaderCell(label));
-        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["0-1"])));
-        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["2"])));
-        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["3"])));
-        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["4+"])));
-        tdCarr.appendChild(rCarr);
+        const r2 = el("tr");
+        r2.append(makeRowTh(lbl), makeCell(fmtAccCi(m.by_carries_bin?.["0-1"])), makeCell(fmtAccCi(m.by_carries_bin?.["2"])), makeCell(fmtAccCi(m.by_carries_bin?.["3"])), makeCell(fmtAccCi(m.by_carries_bin?.["4+"])));
+        tdCarr.appendChild(r2);
 
-        const tax = m.yupana_simplify_taxonomy || {};
-        const rTax = document.createElement("tr");
-        rTax.appendChild(makeHeaderCell(label));
-        rTax.appendChild(makeCell(tax.correct ?? 0, "num"));
-        rTax.appendChild(makeCell(tax.wrong_value ?? 0, "num"));
-        rTax.appendChild(makeCell(tax.right_value_not_canonical ?? 0, "num"));
-        rTax.appendChild(makeCell(tax.parse_failure ?? 0, "num"));
-        rTax.appendChild(makeCell(tax.truncated ?? 0, "num"));
-        rTax.appendChild(makeCell(tax.api_error ?? 0, "num"));
-        rTax.appendChild(makeCell(`${tax.parse_strict ?? 0} / ${tax.parse_lenient ?? 0}`, "num"));
-        tdTax.appendChild(rTax);
+        const tx = m.yupana_simplify_taxonomy || {};
+        const r3 = el("tr");
+        r3.append(makeRowTh(lbl), makeCell(tx.correct ?? 0, "num"), makeCell(tx.wrong_value ?? 0, "num"), makeCell(tx.right_value_not_canonical ?? 0, "num"), makeCell(tx.parse_failure ?? 0, "num"), makeCell(tx.truncated ?? 0, "num"), makeCell(tx.api_error ?? 0, "num"), makeCell(`${tx.parse_strict ?? 0} / ${tx.parse_lenient ?? 0}`, "num"));
+        tdTax.appendChild(r3);
+
+        const inT = m.token_totals?.input_tokens ?? m.total_input_tokens ?? 0;
+        const outT = m.token_totals?.output_tokens ?? m.total_output_tokens ?? 0;
+        const r4 = el("tr");
+        r4.append(makeRowTh(m.name), makeCell(m.model_id || ""), makeCell(m.run_date_utc || "N/A"), makeCell(JSON.stringify(m.effective_params || {})), makeCell(JSON.stringify(m.finish_reason_counts || {})), makeCell(`${fmtInt(inT)} / ${fmtInt(outT)}`, "num"));
+        tdMeta.appendChild(r4);
       });
     }
 
-    function renderMetadata(models) {
-      const tbody = document.getElementById("tbody-metadata");
-      tbody.textContent = "";
-      models.forEach((m) => {
-        const tr = document.createElement("tr");
-        const inTok = m.token_totals?.input_tokens ?? m.total_input_tokens ?? 0;
-        const outTok = m.token_totals?.output_tokens ?? m.total_output_tokens ?? 0;
-        tr.appendChild(makeHeaderCell(m.name));
-        tr.appendChild(makeCell(m.model_id || ""));
-        tr.appendChild(makeCell(m.run_date_utc || "N/A"));
-        tr.appendChild(makeCell(JSON.stringify(m.effective_params || {})));
-        tr.appendChild(makeCell(JSON.stringify(m.finish_reason_counts || {})));
-        tr.appendChild(makeCell(`${fmtInt(inTok)} / ${fmtInt(outTok)}`, "num"));
-        tbody.appendChild(tr);
-      });
+    async function sha256Hex(buf) {
+      const d = await crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
     }
 
     function initTabs() {
@@ -535,21 +1304,62 @@
       const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
       buttons.forEach((btn) => {
         btn.addEventListener("click", () => {
+          stopPlayback();
           buttons.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
           panels.forEach((p) => { p.hidden = p.id !== btn.getAttribute("aria-controls"); });
         });
       });
     }
 
+    function initReplayListeners() {
+      document.getElementById("f-diff").addEventListener("change", (e) => loadDifficulty(e.target.value));
+      ["f-task", "f-carries", "f-model", "f-status"].forEach((id) => {
+        document.getElementById(id).addEventListener("change", () => applyReplayFilters());
+      });
+      document.getElementById("f-pair").addEventListener("change", (e) => {
+        state.currentIndex = Number(e.target.value) || 0;
+        document.getElementById("nav-count").textContent = `${state.currentIndex + 1} / ${state.filtered.length} matching pairs`;
+        document.getElementById("btn-prev").disabled = state.currentIndex <= 0;
+        document.getElementById("btn-next").disabled = state.currentIndex >= state.filtered.length - 1;
+        renderReplayStage();
+      });
+      const stepTo = (idx) => {
+        if (!state.filtered.length) return;
+        state.currentIndex = Math.max(0, Math.min(state.filtered.length - 1, idx));
+        document.getElementById("f-pair").value = String(state.currentIndex);
+        document.getElementById("nav-count").textContent = `${state.currentIndex + 1} / ${state.filtered.length} matching pairs`;
+        document.getElementById("btn-prev").disabled = state.currentIndex <= 0;
+        document.getElementById("btn-next").disabled = state.currentIndex >= state.filtered.length - 1;
+        renderReplayStage();
+      };
+      document.getElementById("btn-prev").addEventListener("click", () => stepTo(state.currentIndex - 1));
+      document.getElementById("btn-next").addEventListener("click", () => stepTo(state.currentIndex + 1));
+      document.getElementById("btn-rand").addEventListener("click", () => {
+        if (state.filtered.length <= 1) return;
+        let next = state.currentIndex;
+        while (next === state.currentIndex) next = Math.floor(Math.random() * state.filtered.length);
+        stepTo(next);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+        if (document.getElementById("panel-replay").hidden) return;
+        if (e.key === "ArrowLeft") { e.preventDefault(); stepTo(state.currentIndex - 1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); stepTo(state.currentIndex + 1); }
+        else if (e.key === "r" || e.key === "R") { document.getElementById("btn-rand").click(); }
+      });
+    }
+
     async function main() {
       initTabs();
+      initReplayListeners();
       try {
-        const resp = await fetch("./results.json", { cache: "no-store" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ./results.json`);
+        let resp = await fetch("./results.json", { cache: "no-store" });
+        if (!resp.ok) resp = await fetch("../leaderboard/v0.1/results.json", { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading results.json`);
         const buf = await resp.arrayBuffer();
         const hashHex = await sha256Hex(buf);
         const data = JSON.parse(new TextDecoder("utf-8").decode(buf));
-        const models = data.models || [];
+        state.resultsData = data;
 
         const metaBar = document.getElementById("meta-bar");
         metaBar.innerHTML =
@@ -557,16 +1367,11 @@
           `<span><strong>Split:</strong> <code>${data.split || "test"}</code> (${fmtInt(data.total_examples)} rows)</span>` +
           `<span><strong>results.json SHA-256:</strong> <code>${hashHex}</code></span>`;
 
-        renderLeaderboard(models);
-        renderPaired(models, "overall");
-        renderSlices(models);
-        renderMetadata(models);
-
-        const scopeEl = document.getElementById("paired-scope");
-        scopeEl.addEventListener("change", () => renderPaired(models, scopeEl.value));
+        renderTables(data);
+        await loadDifficulty(document.getElementById("f-diff").value);
       } catch (err) {
-        const mainEl = document.getElementById("main-content");
-        mainEl.innerHTML = `<div class="error-box" role="alert">Failed to load bundled results.json: ${String(err)}</div>`;
+        document.getElementById("main-content").innerHTML =
+          `<div class="error-box" role="alert">Failed to load Space data: ${String(err)}</div>`;
       }
     }
 

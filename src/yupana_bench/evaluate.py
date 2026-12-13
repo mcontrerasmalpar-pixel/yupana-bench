@@ -555,6 +555,7 @@ def evaluate_model_on_rows(
             return rec, fin, 0, 0, {}
 
         predicted_val: int | None = None
+        parsed_board_grid: list[list[int]] | None = None
         value_correct: bool | None = None
 
         if resp.is_truncated:
@@ -568,6 +569,7 @@ def evaluate_model_on_rows(
                 value_correct = False
             else:
                 predicted_val = board.to_int()
+                parsed_board_grid = [list(r) for r in board.grid]
                 value_correct = predicted_val == expected
                 canonical_target = decimal_to_yupana(expected)
                 status = "correct" if board == canonical_target else "wrong"
@@ -592,11 +594,14 @@ def evaluate_model_on_rows(
             "status": status,
             "parse_mode": parse_mode,
             "finish_reason": resp.finish_reason,
+            "raw_response": resp.text,
             "input_tokens": resp.input_tokens,
             "output_tokens": resp.output_tokens,
             "latency_s": round(resp.latency_s, 4),
             "effective_params": resp.effective_params,
         }
+        if parsed_board_grid is not None:
+            rec["parsed_board"] = parsed_board_grid
         if value_correct is not None:
             rec["value_correct"] = value_correct
         return (
