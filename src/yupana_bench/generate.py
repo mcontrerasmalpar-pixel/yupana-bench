@@ -40,6 +40,12 @@ TASKS: tuple[str, ...] = (
     "yupana_simplify",
     "decimal_to_decimal",
 )
+TASKS_V02: tuple[str, ...] = (
+    "yupana_to_decimal",
+    "yupana_simplify",
+    "decimal_to_decimal",
+    "decimal_to_yupana",
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,25 @@ DIFFICULTIES: tuple[DifficultySpec, ...] = (
     DifficultySpec(name="medium", digits=3, num_addends=3, spec="3x3"),
     DifficultySpec(name="hard", digits=5, num_addends=3, spec="5x3"),
 )
+DIFFICULTIES_V02: tuple[DifficultySpec, ...] = (
+    *DIFFICULTIES,
+    DifficultySpec(name="hard_uniform", digits=4, num_addends=3, spec="4x3"),
+)
+
+
+def carry_column_positions(addends: Sequence[int]) -> list[int]:
+    """Return base-10 place values (1, 10, 100, ...) that produce a carry (> 0)."""
+    positions: list[int] = []
+    carry = 0
+    max_val = max(addends, default=0)
+    place = 1
+    while place <= max_val or carry > 0:
+        col_sum = carry + sum((a // place) % 10 for a in addends)
+        carry = col_sum // 10
+        if carry > 0:
+            positions.append(place)
+        place *= 10
+    return positions
 
 
 def compute_carries(addends: Sequence[int]) -> tuple[int, int]:
@@ -205,7 +230,34 @@ def _build_prompt(
         )
         return prompt, canonical.to_ascii(serialization=serialization)
 
+    if task == "decimal_to_yupana":
+        canonical = decimal_to_yupana(answer)
+        prompt = (
+            "Convert the following decimal integer to its unique canonical 5x4 "
+            "Inca yupana board (Tawa Pukllay method).\n"
+            "Rows represent powers of 10 (10000, 1000, 100, 10, 1) and columns "
+            "represent weights (5, 3, 2, 1).\n"
+            f"Each cell value is (row x column x seed count), with counts written as {format_desc}.\n"
+            "Use the canonical minimum-seed, max-one-seed-per-cell encoding "
+            "(0={}, 1={1}, 2={2}, 3={3}, 4={3,1}, 5={5}, 6={5,1}, 7={5,2}, "
+            "8={5,3}, 9={5,3,1}).\n\n"
+            f"Decimal number: {answer}\n\n"
+            'End your response with "Answer:" followed on the next line by the '
+            "canonical 5x4 ASCII table:\n"
+            "Answer:\n"
+            "<table here>"
+        )
+        return prompt, canonical.to_ascii(serialization=serialization)
+
     raise ValueError(f"Unknown task: {task!r}")
+
+
+def _resolve_profile(profile: str) -> tuple[tuple[DifficultySpec, ...], tuple[str, ...]]:
+    if profile == "v0.1":
+        return DIFFICULTIES, TASKS
+    if profile == "v0.2":
+        return DIFFICULTIES_V02, TASKS_V02
+    raise ValueError(f"Unsupported dataset profile: {profile!r}; expected 'v0.1' or 'v0.2'")
 
 
 def generate_split_records(
@@ -217,11 +269,12 @@ def generate_split_records(
     dataset_version: str = DATASET_VERSION,
     exclude_keys: set[tuple[int, ...]] | None = None,
     include_seed: bool = True,
+    profile: str = "v0.1",
 ) -> tuple[list[dict[str, Any]], set[tuple[int, ...]], dict[str, dict[str, int]]]:
     """Generate deterministic dataset records for a single split.
 
     For each difficulty tier, samples ``per_cell`` permutation-unique addend
-    tuples and emits paired records (sharing ``pair_id``) across all three tasks.
+    tuples and emits paired records (sharing ``pair_id``) across all tasks in ``profile``.
 
     Returns:
         ``(records, used_sorted_keys, carries_histogram_by_difficulty)``.
@@ -229,13 +282,14 @@ def generate_split_records(
     if per_cell < 1:
         raise ValueError(f"per_cell must be >= 1, got {per_cell}")
 
+    difficulties, tasks = _resolve_profile(profile)
     rng = random.Random(seed)
     excluded = set(exclude_keys) if exclude_keys else set()
     used_keys: set[tuple[int, ...]] = set()
     records: list[dict[str, Any]] = []
     carries_histogram: dict[str, dict[str, int]] = {}
 
-    for diff in DIFFICULTIES:
+    for diff in difficulties:
         problems = _sample_unique_problems(rng, diff, per_cell, excluded | used_keys)
         used_keys.update(_canonical_addend_key(p) for p in problems)
 
@@ -250,7 +304,7 @@ def generate_split_records(
             str(k): carry_counts[k] for k in sorted(carry_counts)
         }
 
-        for task in TASKS:
+        for task in tasks:
             representation = "decimal" if task == "decimal_to_decimal" else "yupana"
             record_serialization = (
                 "decimal" if representation == "decimal" else serialization
@@ -317,6 +371,7 @@ def generate_dataset(
     test_per_cell: int = 100,
     serialization: str = DEFAULT_SERIALIZATION,
     dataset_version: str = DATASET_VERSION,
+    profile: str = "v0.1",
 ) -> dict[str, Any]:
     """Generate ``train.jsonl``, ``test.jsonl``, and public ``manifest.json``.
 
@@ -326,6 +381,7 @@ def generate_dataset(
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
+    difficulties, tasks = _resolve_profile(profile)
 
     train_seed = seed
     test_seed = seed + 1
@@ -337,6 +393,7 @@ def generate_dataset(
         serialization=serialization,
         dataset_version=dataset_version,
         include_seed=True,
+        profile=profile,
     )
     test_records, test_used, test_hist = generate_split_records(
         split="test",
@@ -346,6 +403,7 @@ def generate_dataset(
         dataset_version=dataset_version,
         exclude_keys=train_used,
         include_seed=True,
+        profile=profile,
     )
 
     public_manifest: dict[str, Any] = {
@@ -362,9 +420,9 @@ def generate_dataset(
                 "digits": d.digits,
                 "num_addends": d.num_addends,
             }
-            for d in DIFFICULTIES
+            for d in difficulties
         ],
-        "tasks": list(TASKS),
+        "tasks": list(tasks),
         "max_value": MAX_VALUE,
         "carries_histogram": {
             "train": train_hist,
@@ -394,6 +452,7 @@ def generate_dataset(
             dataset_version=dataset_version,
             exclude_keys=train_used | test_used,
             include_seed=False,
+            profile=profile,
         )
         private_manifest: dict[str, Any] = {
             "dataset_version": dataset_version,
@@ -462,6 +521,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=DATASET_VERSION,
         help=f"Dataset version tag (default: {DATASET_VERSION}).",
     )
+    parser.add_argument(
+        "--dataset-profile",
+        choices=["v0.1", "v0.2"],
+        default="v0.1",
+        help="Dataset profile: 'v0.1' (3x3 frozen schema) or 'v0.2' (+decimal_to_yupana, +hard_uniform).",
+    )
     return parser
 
 
@@ -475,6 +540,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         test_per_cell=args.test_per_cell,
         serialization=args.serialization,
         dataset_version=args.version,
+        profile=args.dataset_profile,
     )
     print(json.dumps(manifest, indent=2))
 

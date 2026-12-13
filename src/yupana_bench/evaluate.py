@@ -20,15 +20,18 @@ import json
 import math
 import random
 import re
+import statistics
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
+from yupana_bench.generate import carry_column_positions
 from yupana_bench.models import BaseModel, ModelConfig, build_model
 from yupana_bench.yupana import (
     DEFAULT_SERIALIZATION,
+    ROWS,
     YupanaBoard,
     decimal_to_yupana,
     parse_ascii_table,
@@ -309,6 +312,57 @@ def compute_yupana_simplify_taxonomy(
     }
 
 
+def compute_error_analysis(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Compute error analysis by base-10 carry column and by 5x4 board row."""
+    # 1. Accuracy by carry column position (1, 10, 100, 1000, 10000).
+    by_carry_col_recs: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rec in records:
+        cols = rec.get("carry_columns")
+        if cols is None and rec.get("addends"):
+            cols = carry_column_positions(rec["addends"])
+        if cols:
+            for place in cols:
+                by_carry_col_recs[str(place)].append(rec)
+
+    by_carry_column = {
+        str(place): summarize_slice(by_carry_col_recs[str(place)])
+        for place in (1, 10, 100, 1000, 10000)
+        if str(place) in by_carry_col_recs
+    }
+
+    # 2. Per-row exact match on board-output tasks where parsed_board is recorded.
+    row_matches = {str(r): 0 for r in ROWS}
+    n_boards = 0
+    for rec in records:
+        if rec["task"] not in ("yupana_simplify", "decimal_to_yupana"):
+            continue
+        parsed_grid = rec.get("parsed_board")
+        if not parsed_grid or len(parsed_grid) != len(ROWS):
+            continue
+        target_grid = decimal_to_yupana(rec["expected"]).grid
+        n_boards += 1
+        for r_idx, row_val in enumerate(ROWS):
+            if tuple(parsed_grid[r_idx]) == target_grid[r_idx]:
+                row_matches[str(row_val)] += 1
+
+    by_board_row: dict[str, dict[str, Any]] = {}
+    if n_boards > 0:
+        for row_val in ROWS:
+            k = row_matches[str(row_val)]
+            lo, hi = wilson_ci(k, n_boards)
+            by_board_row[str(row_val)] = {
+                "n_boards": n_boards,
+                "n_row_exact": k,
+                "row_accuracy": round(k / n_boards, 6),
+                "ci_95": [lo, hi],
+            }
+
+    return {
+        "by_carry_column": by_carry_column,
+        "by_board_row": by_board_row,
+    }
+
+
 def summarize_model_predictions(
     *,
     name: str,
@@ -415,6 +469,7 @@ def summarize_model_predictions(
         "by_carries_bin": by_carries_bin,
         "by_task_and_carries_bin": by_task_and_carries_bin,
         "yupana_simplify_taxonomy": compute_yupana_simplify_taxonomy(call_records),
+        "error_analysis": compute_error_analysis(call_records),
         "paired_yupana_vs_decimal": compute_paired_analysis(call_records),
         "predictions": list(call_records),
     }
@@ -561,7 +616,7 @@ def evaluate_model_on_rows(
         if resp.is_truncated:
             status = "truncated"
             parse_mode = "truncated"
-        elif task == "yupana_simplify":
+        elif task in ("yupana_simplify", "decimal_to_yupana"):
             ser = row.get("serialization", DEFAULT_SERIALIZATION)
             board, parse_mode = parse_yupana_answer(resp.text, serialization=ser)
             if board is None:
@@ -589,6 +644,7 @@ def evaluate_model_on_rows(
             "difficulty": row["difficulty"],
             "carries": row["carries"],
             "carries_bin": carries_bin(row["carries"]),
+            "carry_columns": carry_column_positions(row["addends"]) if row.get("addends") else [],
             "expected": expected,
             "predicted": predicted_val,
             "status": status,
@@ -715,20 +771,68 @@ def run_evaluation(
     limit: int | None = None,
     dry_run: bool = False,
     workers: int = 1,
+    repeats: int = 1,
 ) -> dict[str, Any]:
     """Load dataset, apply ``--limit``, and run either dry-run or full evaluation."""
+    if repeats < 1:
+        raise ValueError(f"repeats must be >= 1, got {repeats}")
+
     rows = apply_limit(load_jsonl(dataset_path), limit)
 
     if dry_run:
-        return build_dry_run_report(rows, configs)
+        report = build_dry_run_report(rows, configs)
+        if repeats > 1:
+            report["repeats"] = repeats
+            report["total_api_calls"] *= repeats
+            report["total_estimated_cost_usd"] = [
+                round(c * repeats, 4) for c in report["total_estimated_cost_usd"]
+            ]
+        return report
 
     dataset_version = rows[0].get("dataset_version") if rows else None
     split = rows[0].get("split") if rows else None
 
     models_results: list[dict[str, Any]] = []
     for cfg in configs:
-        model = build_model(cfg)
-        models_results.append(evaluate_model_on_rows(model, rows, workers=workers))
+        if repeats == 1:
+            model = build_model(cfg)
+            models_results.append(evaluate_model_on_rows(model, rows, workers=workers))
+        else:
+            repeat_runs: list[dict[str, Any]] = []
+            for r_idx in range(repeats):
+                run_cfg = cfg
+                if cfg.provider == "mock":
+                    from dataclasses import replace
+
+                    run_cfg = replace(cfg, mock_seed=cfg.mock_seed + r_idx)
+                repeat_runs.append(
+                    evaluate_model_on_rows(build_model(run_cfg), rows, workers=workers)
+                )
+            primary = repeat_runs[0]
+            ov_vals = [
+                r["overall"]["accuracy"]
+                for r in repeat_runs
+                if r["overall"]["accuracy"] is not None
+            ]
+            by_task_stats: dict[str, dict[str, float | None]] = {}
+            for t_name in sorted(primary["by_task"]):
+                t_vals = [
+                    r["by_task"][t_name]["accuracy"]
+                    for r in repeat_runs
+                    if r["by_task"].get(t_name, {}).get("accuracy") is not None
+                ]
+                by_task_stats[t_name] = {
+                    "mean": round(statistics.mean(t_vals), 6) if t_vals else None,
+                    "std": round(statistics.stdev(t_vals), 6) if len(t_vals) > 1 else 0.0,
+                }
+            primary["repeats_summary"] = {
+                "k": repeats,
+                "overall_mean": round(statistics.mean(ov_vals), 6) if ov_vals else None,
+                "overall_std": round(statistics.stdev(ov_vals), 6) if len(ov_vals) > 1 else 0.0,
+                "per_repeat_overall": ov_vals,
+                "by_task": by_task_stats,
+            }
+            models_results.append(primary)
 
     results: dict[str, Any] = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -916,6 +1020,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Number of concurrent worker threads per model (default: 1).",
     )
     parser.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="Number of repeated passes per model to estimate run-to-run variance (default: 1).",
+    )
+    parser.add_argument(
         "--private-dataset",
         type=Path,
         default=None,
@@ -950,6 +1060,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         limit=args.limit,
         dry_run=args.dry_run,
         workers=args.workers,
+        repeats=args.repeats,
     )
 
     if args.dry_run:

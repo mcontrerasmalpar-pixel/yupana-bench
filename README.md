@@ -61,6 +61,10 @@ bootstrap 95% CI by `pair_id`**.
 
 Measured cost on the full 900-row public test set is approximately
 **0.55M–0.65M total tokens per model** (`~0.25M` input + `~0.29M–0.41M` output).
+Excluding truncated and content-filter-blocked calls, completed-only accuracy
+is **91.3%** (`821/899`, `75.9%` on `yupana_simplify`) for
+`google/gemini-3.1-flash-lite-preview` and **68.5%** (`610/891`, `29.2%` on
+`yupana_simplify`) for `openai/gpt-5.4-nano-2026-03-17`.
 Full aggregates and public per-call predictions are stored in
 [`leaderboard/v0.1/`](leaderboard/v0.1/).
 
@@ -157,6 +161,8 @@ results file is found.
 
 - Formal rules and historical scope: [`docs/yupana_rules.md`](docs/yupana_rules.md)
 - Dataset card: [`DATASET_CARD.md`](DATASET_CARD.md)
+- Submitting a model evaluation: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- Version history: [`CHANGELOG.md`](CHANGELOG.md)
 - Benchmark canary string: `yupana-bench:canary:7f9a3e2c-4b81-4d6e-9c12-8a5e0f4b3d71`
 
 ## Citation

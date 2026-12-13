@@ -32,10 +32,12 @@ DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
 
 _TRANSIENT_HTTP_CODES: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
 _TEMPERATURE_ERROR_RE = re.compile(r"temperature", re.IGNORECASE)
+_REASONING_EFFORT_ERROR_RE = re.compile(r"reasoning_effort", re.IGNORECASE)
 _MAX_COMPLETION_TOKENS_ERROR_RE = re.compile(
     r"max_completion_tokens|max_tokens", re.IGNORECASE
 )
 _DECIMAL_EXPR_RE = re.compile(r"^\s*([0-9]+(?:\s*\+\s*[0-9]+)+)\s*$", re.MULTILINE)
+_DECIMAL_TO_YUPANA_RE = re.compile(r"Decimal number:\s*([0-9]+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,7 @@ class ModelConfig:
     base_url: str | None = None
     api_key_env: str | None = None
     temperature: float | None = 0.0
+    reasoning_effort: str | None = None  # e.g. "low" | "medium" | "high"
     max_tokens: int = 512
     timeout: float = 60.0
     max_retries: int = 3
@@ -111,6 +114,11 @@ def _is_temperature_rejection(status_code: int, body: str) -> bool:
     return status_code in (400, 422) and bool(_TEMPERATURE_ERROR_RE.search(body))
 
 
+def _is_reasoning_effort_rejection(status_code: int, body: str) -> bool:
+    """Return True if an HTTP 400/422 error indicates unsupported ``reasoning_effort``."""
+    return status_code in (400, 422) and bool(_REASONING_EFFORT_ERROR_RE.search(body))
+
+
 def _is_max_tokens_rejection(status_code: int, body: str) -> bool:
     """Return True if an HTTP 400/422 error requests ``max_completion_tokens`` instead."""
     return status_code in (400, 422) and bool(
@@ -151,6 +159,7 @@ class _HTTPModelBase(BaseModel):
         self._http_post = http_post or _http_post_json
         self._sleep = sleep_fn
         self._omit_temperature = config.temperature is None
+        self._omit_reasoning_effort = config.reasoning_effort is None
         self._use_max_completion_tokens = False
 
     def _get_api_key(self) -> str:
@@ -211,6 +220,15 @@ class _HTTPModelBase(BaseModel):
                 self._omit_temperature = True
                 continue
 
+            # Some models reject `reasoning_effort`: omit and retry immediately.
+            if (
+                not self._omit_reasoning_effort
+                and self.config.reasoning_effort is not None
+                and _is_reasoning_effort_rejection(status, raw_body)
+            ):
+                self._omit_reasoning_effort = True
+                continue
+
             # Some OpenAI reasoning models require `max_completion_tokens` instead of `max_tokens`.
             if (
                 self.config.provider == "openai"
@@ -265,6 +283,12 @@ class OpenAICompatibleModel(_HTTPModelBase):
         if include_temperature and self.config.temperature is not None:
             payload["temperature"] = self.config.temperature
             effective_params["temperature"] = self.config.temperature
+        if (
+            not self._omit_reasoning_effort
+            and self.config.reasoning_effort is not None
+        ):
+            payload["reasoning_effort"] = self.config.reasoning_effort
+            effective_params["reasoning_effort"] = self.config.reasoning_effort
         return url, headers, payload, effective_params
 
     def _parse_response(
@@ -319,6 +343,12 @@ class AnthropicModel(_HTTPModelBase):
         if include_temperature and self.config.temperature is not None:
             payload["temperature"] = self.config.temperature
             effective_params["temperature"] = self.config.temperature
+        if (
+            not self._omit_reasoning_effort
+            and self.config.reasoning_effort is not None
+        ):
+            payload["reasoning_effort"] = self.config.reasoning_effort
+            effective_params["reasoning_effort"] = self.config.reasoning_effort
         return url, headers, payload, effective_params
 
     def _parse_response(
@@ -357,6 +387,7 @@ class MockModel(BaseModel):
             "decimal_to_decimal": 0.95,
             "yupana_to_decimal": 0.75,
             "yupana_simplify": 0.65,
+            "decimal_to_yupana": 0.70,
             **config.mock_accuracy,
         }
 
@@ -367,6 +398,11 @@ class MockModel(BaseModel):
             if "repeated 'o'" in prompt
             else SERIALIZATION_COUNTS
         )
+
+        if "Decimal number:" in prompt:
+            m = _DECIMAL_TO_YUPANA_RE.search(prompt)
+            if m:
+                return "decimal_to_yupana", int(m.group(1)), serialization
 
         if "Stacked board:" in prompt:
             board, _ = parse_ascii_table(prompt, serialization=serialization, strict=False)
@@ -398,6 +434,8 @@ class MockModel(BaseModel):
         }
         if self.config.temperature is not None:
             effective_params["temperature"] = self.config.temperature
+        if self.config.reasoning_effort is not None:
+            effective_params["reasoning_effort"] = self.config.reasoning_effort
 
         in_tokens = max(1, len(prompt) // 4)
 
@@ -429,9 +467,9 @@ class MockModel(BaseModel):
         if not is_correct and pred_val == true_sum:
             pred_val = (true_sum + 1) % 100_000
 
-        if task == "yupana_simplify":
+        if task in ("yupana_simplify", "decimal_to_yupana"):
             board_str = decimal_to_yupana(pred_val).to_ascii(serialization=serialization)
-            text = f"Simplified board:\nAnswer:\n{board_str}"
+            text = f"Canonical board:\nAnswer:\n{board_str}"
         else:
             text = f"Computing the sum carefully.\nAnswer: {pred_val}"
 

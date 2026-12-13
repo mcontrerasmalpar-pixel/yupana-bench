@@ -391,25 +391,24 @@
       margin-bottom: 1.25rem;
       background: var(--bg);
     }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: left; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; text-align: left; }
     caption {
       text-align: left;
       font-weight: 600;
-      padding: 0.6rem 0.85rem;
+      padding: 0.55rem 0.75rem;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      font-size: 0.92rem;
+      font-size: 0.9rem;
     }
     thead th {
       background: var(--surface);
       color: var(--text);
       font-weight: 600;
-      padding: 0.55rem 0.7rem;
+      padding: 0.48rem 0.55rem;
       border-bottom: 1px solid var(--border);
-      white-space: nowrap;
     }
     tbody td, tbody th {
-      padding: 0.5rem 0.7rem;
+      padding: 0.46rem 0.55rem;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
     }
@@ -445,6 +444,7 @@
         <a href="https://huggingface.co/datasets/makitty/yupana-bench" target="_blank" rel="noopener noreferrer">Hugging Face Dataset</a>
         <a href="https://huggingface.co/datasets/makitty/yupana-bench#yupana-bench" target="_blank" rel="noopener noreferrer">Dataset Card</a>
         <a href="https://github.com/mcontrerasmalpar-pixel/yupana-bench" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        <a href="https://github.com/mcontrerasmalpar-pixel/yupana-bench/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Submit a Model</a>
       </nav>
     </header>
 
@@ -530,19 +530,19 @@
         </div>
       </section>
 
-      <!-- TAB 2: LEADERBOARD -->
+      <!-- TAB 2: LEADERBOARD (Unranked summary table) -->
       <section id="panel-leaderboard" class="panel" role="tabpanel" aria-labelledby="tab-leaderboard" hidden>
         <div class="table-wrap">
           <table>
-            <caption>Public Test Split Results (<code>data/test.jsonl</code>, public data only)</caption>
+            <caption>Public Test Split Summary (<code>data/test.jsonl</code>, alphabetical by model — not a ranking)</caption>
             <thead>
               <tr>
-                <th scope="col" class="num">#</th>
                 <th scope="col">Model</th>
                 <th scope="col">Yupana &rarr; Decimal (95% Wilson CI)</th>
                 <th scope="col">Yupana Simplify (95% Wilson CI)</th>
                 <th scope="col">Decimal Control (95% Wilson CI)</th>
                 <th scope="col">Overall Macro (95% Boot CI)</th>
+                <th scope="col" class="num">Completed Only</th>
                 <th scope="col" class="num">Trunc / Filter</th>
                 <th scope="col" class="num">Total Tokens</th>
               </tr>
@@ -550,6 +550,10 @@
             <tbody id="tbody-leaderboard"></tbody>
           </table>
         </div>
+        <p class="note">
+          Models are listed alphabetically to avoid implying a ranking across different model sizes and reasoning settings.
+          <strong>Completed Only</strong> excludes truncated and content-filter-blocked calls (e.g. <code>gpt-5.4-nano</code>: 29.2% on <code>yupana_simplify</code> and 68.5% overall on completed calls).
+        </p>
       </section>
 
       <!-- TAB 3: PAIRED ANALYSIS -->
@@ -1223,17 +1227,19 @@
       const models = data.models || [];
       const tbLb = document.getElementById("tbody-leaderboard");
       tbLb.textContent = "";
-      [...models].sort((a, b) => (b.by_task?.yupana_to_decimal?.accuracy ?? -1) - (a.by_task?.yupana_to_decimal?.accuracy ?? -1))
-        .forEach((m, idx) => {
+      [...models].sort((a, b) => (a.model_id || a.name || "").localeCompare(b.model_id || b.name || ""))
+        .forEach((m) => {
           const tr = el("tr");
           const tok = m.token_totals?.total_tokens ?? ((m.total_input_tokens ?? 0) + (m.total_output_tokens ?? 0));
+          const compPct = fmtPct(m.overall?.completed_accuracy);
+          const compN = m.overall?.n_completed ?? 0;
           tr.append(
-            makeCell(idx + 1, "num"),
             makeRowTh(m.model_id || m.name),
             makeCell(fmtAccCi(m.by_task?.yupana_to_decimal)),
             makeCell(fmtAccCi(m.by_task?.yupana_simplify)),
             makeCell(fmtAccCi(m.by_task?.decimal_to_decimal)),
             makeCell(fmtAccCi(m.overall)),
+            makeCell(`${compPct} (${compN}/${m.overall?.n ?? 0})`, "num"),
             makeCell(`${m.truncation_count ?? 0} / ${m.api_error_count ?? 0}`, "num"),
             makeCell(fmtInt(tok), "num")
           );

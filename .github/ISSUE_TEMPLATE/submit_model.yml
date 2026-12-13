@@ -1,0 +1,53 @@
+name: Submit a model evaluation
+description: Submit public test results for a model to the yupana-bench leaderboard.
+title: "[Model Submission] <provider>/<model-id>"
+labels: ["model-submission"]
+body:
+  - type: input
+    id: model_id
+    attributes:
+      label: Exact Model ID
+      description: Full versioned model identifier returned by the provider.
+      placeholder: provider/model-id-YYYY-MM-DD
+    validations:
+      required: true
+  - type: input
+    id: dataset_version
+    attributes:
+      label: Dataset Version & Split
+      value: "v0.1.0 (data/test.jsonl, n=900)"
+    validations:
+      required: true
+  - type: textarea
+    id: effective_params
+    attributes:
+      label: Effective Request Parameters
+      description: Paste `effective_params` (temperature, reasoning_effort, max_tokens).
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: sha256
+    attributes:
+      label: results.json SHA-256
+      description: Output of `python -m yupana_bench.verify_submission --results <path>`.
+    validations:
+      required: true
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Headline & Completed Accuracies
+      description: Report overall macro accuracy, per-task Wilson 95% CIs, truncation count, content-filter count, and total tokens.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verification Checklist
+      options:
+        - label: Evaluated on public `data/test.jsonl` only (no `private_test` data included)
+          required: true
+        - label: Verified with `python -m yupana_bench.verify_submission`
+          required: true
+        - label: No API keys, `.env` files, or local paths in attached artifacts
+          required: true

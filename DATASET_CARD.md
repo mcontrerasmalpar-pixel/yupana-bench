@@ -89,7 +89,7 @@ problems in two representations:
 
 ## Dataset Structure
 
-### Splits & Sizes (`v0.1.0`, public `seed=42`)
+### Splits & Sizes (`v0.1.0`, base `seed=42`: `train seed=42`, `test seed=43`)
 
 | Split | Rows | Per `(difficulty, task)` cell | File |
 |---|---:|---:|---|
@@ -190,7 +190,10 @@ Public `test.jsonl` unique-problem carries distribution (100 problems per tier):
 
 Headline accuracy counts truncated (`1/900` for `gemini-3.1-flash-lite-preview`)
 and content-filter-blocked (`9/900` for `gpt-5.4-nano-2026-03-17`) calls as
-failures.
+failures. Excluding those blocked/truncated calls, completed-only accuracy is
+**91.3%** (`821/899`, `75.9%` on `yupana_simplify`) for
+`google/gemini-3.1-flash-lite-preview` and **68.5%** (`610/891`, `29.2%` on
+`yupana_simplify`) for `openai/gpt-5.4-nano-2026-03-17`.
 
 ---
 
