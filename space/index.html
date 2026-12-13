@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>yupana-bench Leaderboard (v0.1 preliminary)</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #57606a;
+      --accent: #0969da;
+      --accent-bg: #ddf4ff;
+      --warn-bg: #fff8c5;
+      --warn-border: #d4a72c;
+      --warn-text: #4d2d00;
+      --row-hover: #f3f4f6;
+      --code-bg: #eff1f3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-bg: #1f2d3d;
+        --warn-bg: #2e2408;
+        --warn-border: #9e6a03;
+        --warn-text: #f2cc60;
+        --row-hover: #1c2128;
+        --code-bg: #21262d;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 1.5rem 1rem 3rem;
+    }
+    header h1 {
+      margin: 0 0 0.35rem;
+      font-size: 1.75rem;
+      line-height: 1.25;
+    }
+    .subtitle {
+      margin: 0 0 1rem;
+      color: var(--muted);
+      font-size: 0.98rem;
+    }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      font-size: 0.92rem;
+    }
+    .links a {
+      color: var(--accent);
+      text-decoration: none;
+      padding: 0.25rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .links a:hover, .links a:focus-visible {
+      text-decoration: underline;
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    .banner {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1rem;
+      font-size: 0.94rem;
+    }
+    .banner strong { display: inline; }
+    .meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.9rem;
+      margin-bottom: 1.25rem;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86em;
+      background: var(--code-bg);
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      word-break: break-all;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 1rem;
+    }
+    .tabs button {
+      appearance: none;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-bottom: none;
+      border-radius: 6px 6px 0 0;
+      padding: 0.55rem 0.95rem;
+      font-size: 0.94rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tabs button[aria-selected="true"] {
+      color: var(--text);
+      background: var(--surface);
+      border-color: var(--border);
+      margin-bottom: -1px;
+      border-bottom: 1px solid var(--surface);
+    }
+    .tabs button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    .panel[hidden] { display: none; }
+    .controls {
+      margin-bottom: 0.85rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.92rem;
+    }
+    select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.35rem 0.6rem;
+      font-size: 0.92rem;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 1.25rem;
+      background: var(--bg);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      text-align: left;
+    }
+    caption {
+      text-align: left;
+      font-weight: 600;
+      padding: 0.65rem 0.85rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+    thead th {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td, tbody th {
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tbody tr:last-child td, tbody tr:last-child th { border-bottom: none; }
+    tbody tr:hover { background: var(--row-hover); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .note {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin: 0.5rem 0 1.25rem;
+    }
+    footer {
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .error-box {
+      padding: 1rem;
+      border: 1px solid #cf222e;
+      border-radius: 8px;
+      color: #cf222e;
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>yupana-bench Leaderboard</h1>
+      <p class="subtitle">
+        Comparing LLM addition across standard decimal notation and 5&times;4 Inca yupana board states
+        (<strong>Tawa Pukllay</strong> modern pedagogical method, Dhavit Prem — not a claim about the historical Inca algorithm).
+      </p>
+      <nav class="links" aria-label="Project links">
+        <a href="https://huggingface.co/datasets/makitty/yupana-bench" target="_blank" rel="noopener noreferrer">Hugging Face Dataset</a>
+        <a href="https://huggingface.co/datasets/makitty/yupana-bench#yupana-bench" target="_blank" rel="noopener noreferrer">Dataset Card</a>
+        <a href="https://github.com/mcontrerasmalpar-pixel/yupana-bench" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+      </nav>
+    </header>
+
+    <div class="banner" role="note">
+      <strong>v0.1 preliminary, not a model ranking.</strong>
+      Baseline models differ in size, provider, and reasoning configuration. Headline accuracy counts truncated and
+      content-filter-blocked calls as failures (reported separately). Per-task slices report <strong>95% Wilson CIs</strong>;
+      <strong>Overall</strong> is the macro-average across tasks with a <strong>10,000-resample cluster bootstrap 95% CI by <code>pair_id</code></strong>.
+    </div>
+
+    <div class="meta-bar" id="meta-bar" aria-live="polite">
+      <span>Loading bundled <code>results.json</code>&hellip;</span>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Leaderboard views">
+      <button role="tab" id="tab-leaderboard" aria-controls="panel-leaderboard" aria-selected="true" type="button">Leaderboard</button>
+      <button role="tab" id="tab-paired" aria-controls="panel-paired" aria-selected="false" type="button">Paired Analysis</button>
+      <button role="tab" id="tab-slices" aria-controls="panel-slices" aria-selected="false" type="button">Difficulty &amp; Carries</button>
+      <button role="tab" id="tab-metadata" aria-controls="panel-metadata" aria-selected="false" type="button">Run Metadata</button>
+    </div>
+
+    <main id="main-content">
+      <section id="panel-leaderboard" class="panel" role="tabpanel" aria-labelledby="tab-leaderboard">
+        <div class="table-wrap">
+          <table>
+            <caption>Public Test Split Results (<code>data/test.jsonl</code>, public data only)</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="num">#</th>
+                <th scope="col">Model</th>
+                <th scope="col">Yupana &rarr; Decimal (95% Wilson CI)</th>
+                <th scope="col">Yupana Simplify (95% Wilson CI)</th>
+                <th scope="col">Decimal Control (95% Wilson CI)</th>
+                <th scope="col">Overall Macro (95% Boot CI)</th>
+                <th scope="col" class="num">Trunc / Filter</th>
+                <th scope="col" class="num">Total Tokens</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-leaderboard"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-paired" class="panel" role="tabpanel" aria-labelledby="tab-paired" hidden>
+        <div class="controls">
+          <label for="paired-scope"><strong>Difficulty scope:</strong></label>
+          <select id="paired-scope">
+            <option value="overall">overall (all 300 pairs)</option>
+            <option value="easy">easy (2x2)</option>
+            <option value="medium">medium (3x3)</option>
+            <option value="hard">hard (5x3, &le;99,999)</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>Paired Comparison by <code>pair_id</code>: <code>yupana_to_decimal</code> vs <code>decimal_to_decimal</code></caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col" class="num">Pairs Completed</th>
+                <th scope="col" class="num">Excluded</th>
+                <th scope="col" class="num">Yupana Acc</th>
+                <th scope="col" class="num">Decimal Acc</th>
+                <th scope="col" class="num">Gap (Y &minus; D)</th>
+                <th scope="col" class="num">Decimal-only</th>
+                <th scope="col" class="num">Yupana-only</th>
+                <th scope="col" class="num">McNemar exact p</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-paired"></tbody>
+          </table>
+        </div>
+        <p class="note">
+          The paired gap measures representation sensitivity on identical sums: board decoding and arithmetic addition combined.
+        </p>
+      </section>
+
+      <section id="panel-slices" class="panel" role="tabpanel" aria-labelledby="tab-slices" hidden>
+        <div class="table-wrap">
+          <table>
+            <caption>Headline Accuracy by Difficulty Tier (95% Wilson CI)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Easy (2x2)</th>
+                <th scope="col">Medium (3x3)</th>
+                <th scope="col">Hard (5x3, &le;99,999)</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-difficulty"></tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <caption>Headline Accuracy by Base-10 Column Carries Bin (95% Wilson CI)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">0&ndash;1 carries</th>
+                <th scope="col">2 carries</th>
+                <th scope="col">3 carries</th>
+                <th scope="col">4+ carries</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-carries"></tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <caption><code>yupana_simplify</code> Failure Taxonomy (n = 300 per model)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col" class="num">Correct</th>
+                <th scope="col" class="num">Wrong Value</th>
+                <th scope="col" class="num">Right Value, Not Canonical</th>
+                <th scope="col" class="num">Parse Failure</th>
+                <th scope="col" class="num">Truncated</th>
+                <th scope="col" class="num">Filter / API Err</th>
+                <th scope="col" class="num">Strict / Lenient</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-taxonomy"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-metadata" class="panel" role="tabpanel" aria-labelledby="tab-metadata" hidden>
+        <div class="table-wrap">
+          <table>
+            <caption>Model Execution Metadata &amp; Effective Request Parameters</caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Exact Model ID</th>
+                <th scope="col">Run Date (UTC)</th>
+                <th scope="col">Effective Params</th>
+                <th scope="col">Finish Reasons</th>
+                <th scope="col" class="num">In / Out Tokens</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-metadata"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Public test data only (no <code>private_test</code> rows). Code licensed under Apache-2.0; dataset under CC BY 4.0.
+      Benchmark canary: <code>yupana-bench:canary:7f9a3e2c-4b81-4d6e-9c12-8a5e0f4b3d71</code>.
+    </footer>
+  </div>
+
+  <script>
+    "use strict";
+
+    function fmtAccCi(s) {
+      if (!s || s.accuracy === null || s.accuracy === undefined) return "N/A";
+      const acc = (s.accuracy * 100).toFixed(1) + "%";
+      const ci = s.ci_95;
+      const n = s.n ?? 0;
+      if (!ci || ci[0] === null || ci[1] === null) return `${acc} (n=${n})`;
+      return `${acc} [${(ci[0] * 100).toFixed(1)}, ${(ci[1] * 100).toFixed(1)}] (n=${n})`;
+    }
+
+    function fmtPct(v) {
+      if (v === null || v === undefined) return "N/A";
+      return (v * 100).toFixed(1) + "%";
+    }
+
+    function fmtInt(v) {
+      if (v === null || v === undefined) return "0";
+      return Number(v).toLocaleString("en-US");
+    }
+
+    function makeCell(text, cls) {
+      const td = document.createElement("td");
+      td.textContent = String(text);
+      if (cls) td.className = cls;
+      return td;
+    }
+
+    function makeHeaderCell(text) {
+      const th = document.createElement("th");
+      th.scope = "row";
+      th.textContent = String(text);
+      return th;
+    }
+
+    async function sha256Hex(arrayBuffer) {
+      const digest = await crypto.subtle.digest("SHA-256", arrayBuffer);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    function renderLeaderboard(models) {
+      const tbody = document.getElementById("tbody-leaderboard");
+      tbody.textContent = "";
+      const sorted = [...models].sort((a, b) => {
+        const ay = a.by_task?.yupana_to_decimal?.accuracy ?? -1;
+        const by = b.by_task?.yupana_to_decimal?.accuracy ?? -1;
+        if (by !== ay) return by - ay;
+        return (b.overall?.accuracy ?? -1) - (a.overall?.accuracy ?? -1);
+      });
+      sorted.forEach((m, idx) => {
+        const tr = document.createElement("tr");
+        const tokens = m.token_totals?.total_tokens ?? ((m.total_input_tokens ?? 0) + (m.total_output_tokens ?? 0));
+        const trunc = m.truncation_count ?? m.overall?.n_truncated ?? 0;
+        const apiErr = m.api_error_count ?? m.overall?.n_api_error ?? 0;
+        tr.appendChild(makeCell(idx + 1, "num"));
+        tr.appendChild(makeHeaderCell(m.model_id || m.name));
+        tr.appendChild(makeCell(fmtAccCi(m.by_task?.yupana_to_decimal)));
+        tr.appendChild(makeCell(fmtAccCi(m.by_task?.yupana_simplify)));
+        tr.appendChild(makeCell(fmtAccCi(m.by_task?.decimal_to_decimal)));
+        tr.appendChild(makeCell(fmtAccCi(m.overall)));
+        tr.appendChild(makeCell(`${trunc} / ${apiErr}`, "num"));
+        tr.appendChild(makeCell(fmtInt(tokens), "num"));
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderPaired(models, scope) {
+      const tbody = document.getElementById("tbody-paired");
+      tbody.textContent = "";
+      models.forEach((m) => {
+        const paired = m.paired_yupana_vs_decimal || {};
+        const b = scope === "overall" ? paired.overall : paired.by_difficulty?.[scope];
+        if (!b) return;
+        const gap = b.accuracy_gap === null || b.accuracy_gap === undefined
+          ? "N/A"
+          : `${b.accuracy_gap >= 0 ? "+" : ""}${(b.accuracy_gap * 100).toFixed(1)} pp`;
+        const pVal = b.mcnemar_exact_p === 0 ? "< 1e-6" : String(b.mcnemar_exact_p);
+        const tr = document.createElement("tr");
+        tr.appendChild(makeHeaderCell(m.model_id || m.name));
+        tr.appendChild(makeCell(b.n_pairs_completed ?? 0, "num"));
+        tr.appendChild(makeCell(b.n_pairs_excluded_truncated ?? 0, "num"));
+        tr.appendChild(makeCell(fmtPct(b.yupana_accuracy), "num"));
+        tr.appendChild(makeCell(fmtPct(b.decimal_accuracy), "num"));
+        tr.appendChild(makeCell(gap, "num"));
+        tr.appendChild(makeCell(b.decimal_only_correct ?? 0, "num"));
+        tr.appendChild(makeCell(b.yupana_only_correct ?? 0, "num"));
+        tr.appendChild(makeCell(pVal, "num"));
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderSlices(models) {
+      const tdDiff = document.getElementById("tbody-difficulty");
+      const tdCarr = document.getElementById("tbody-carries");
+      const tdTax = document.getElementById("tbody-taxonomy");
+      tdDiff.textContent = "";
+      tdCarr.textContent = "";
+      tdTax.textContent = "";
+
+      models.forEach((m) => {
+        const label = m.model_id || m.name;
+        const rDiff = document.createElement("tr");
+        rDiff.appendChild(makeHeaderCell(label));
+        rDiff.appendChild(makeCell(fmtAccCi(m.by_difficulty?.easy)));
+        rDiff.appendChild(makeCell(fmtAccCi(m.by_difficulty?.medium)));
+        rDiff.appendChild(makeCell(fmtAccCi(m.by_difficulty?.hard)));
+        tdDiff.appendChild(rDiff);
+
+        const rCarr = document.createElement("tr");
+        rCarr.appendChild(makeHeaderCell(label));
+        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["0-1"])));
+        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["2"])));
+        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["3"])));
+        rCarr.appendChild(makeCell(fmtAccCi(m.by_carries_bin?.["4+"])));
+        tdCarr.appendChild(rCarr);
+
+        const tax = m.yupana_simplify_taxonomy || {};
+        const rTax = document.createElement("tr");
+        rTax.appendChild(makeHeaderCell(label));
+        rTax.appendChild(makeCell(tax.correct ?? 0, "num"));
+        rTax.appendChild(makeCell(tax.wrong_value ?? 0, "num"));
+        rTax.appendChild(makeCell(tax.right_value_not_canonical ?? 0, "num"));
+        rTax.appendChild(makeCell(tax.parse_failure ?? 0, "num"));
+        rTax.appendChild(makeCell(tax.truncated ?? 0, "num"));
+        rTax.appendChild(makeCell(tax.api_error ?? 0, "num"));
+        rTax.appendChild(makeCell(`${tax.parse_strict ?? 0} / ${tax.parse_lenient ?? 0}`, "num"));
+        tdTax.appendChild(rTax);
+      });
+    }
+
+    function renderMetadata(models) {
+      const tbody = document.getElementById("tbody-metadata");
+      tbody.textContent = "";
+      models.forEach((m) => {
+        const tr = document.createElement("tr");
+        const inTok = m.token_totals?.input_tokens ?? m.total_input_tokens ?? 0;
+        const outTok = m.token_totals?.output_tokens ?? m.total_output_tokens ?? 0;
+        tr.appendChild(makeHeaderCell(m.name));
+        tr.appendChild(makeCell(m.model_id || ""));
+        tr.appendChild(makeCell(m.run_date_utc || "N/A"));
+        tr.appendChild(makeCell(JSON.stringify(m.effective_params || {})));
+        tr.appendChild(makeCell(JSON.stringify(m.finish_reason_counts || {})));
+        tr.appendChild(makeCell(`${fmtInt(inTok)} / ${fmtInt(outTok)}`, "num"));
+        tbody.appendChild(tr);
+      });
+    }
+
+    function initTabs() {
+      const buttons = Array.from(document.querySelectorAll('[role="tab"]'));
+      const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+      buttons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          buttons.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+          panels.forEach((p) => { p.hidden = p.id !== btn.getAttribute("aria-controls"); });
+        });
+      });
+    }
+
+    async function main() {
+      initTabs();
+      try {
+        const resp = await fetch("./results.json", { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ./results.json`);
+        const buf = await resp.arrayBuffer();
+        const hashHex = await sha256Hex(buf);
+        const data = JSON.parse(new TextDecoder("utf-8").decode(buf));
+        const models = data.models || [];
+
+        const metaBar = document.getElementById("meta-bar");
+        metaBar.innerHTML =
+          `<span><strong>Results version:</strong> <code>v${data.dataset_version || "0.1.0"}</code></span>` +
+          `<span><strong>Split:</strong> <code>${data.split || "test"}</code> (${fmtInt(data.total_examples)} rows)</span>` +
+          `<span><strong>results.json SHA-256:</strong> <code>${hashHex}</code></span>`;
+
+        renderLeaderboard(models);
+        renderPaired(models, "overall");
+        renderSlices(models);
+        renderMetadata(models);
+
+        const scopeEl = document.getElementById("paired-scope");
+        scopeEl.addEventListener("change", () => renderPaired(models, scopeEl.value));
+      } catch (err) {
+        const mainEl = document.getElementById("main-content");
+        mainEl.innerHTML = `<div class="error-box" role="alert">Failed to load bundled results.json: ${String(err)}</div>`;
+      }
+    }
+
+    main();
+  </script>
+</body>
+</html>

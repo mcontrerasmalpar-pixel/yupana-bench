@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "yupana-bench"
+message: "If you use yupana-bench (code under Apache-2.0, dataset under CC-BY-4.0), please cite it as below."
+type: dataset
+version: "0.1.0"
+date-released: "2026-12-13"
+license: "Apache-2.0"
+repository-code: "https://github.com/mcontrerasmalpar-pixel/yupana-bench"
+url: "https://huggingface.co/datasets/makitty/yupana-bench"
+identifiers:
+  - type: url
+    value: "https://huggingface.co/spaces/makitty/yupana-bench-leaderboard"
+    description: "Interactive public leaderboard Space"
+authors:
+  - family-names: "Contreras"
+    given-names: "Maria"
+keywords:
+  - llm-benchmark
+  - arithmetic
+  - yupana
+  - tawa-pukllay
+  - representation-sensitivity
