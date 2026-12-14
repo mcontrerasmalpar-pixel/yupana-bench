@@ -177,23 +177,24 @@ Public `test.jsonl` unique-problem carries distribution (100 problems per tier):
 
 ---
 
-## Preliminary Results (`v0.1`, public `test.jsonl`, `n = 900`)
+## Results (`v0.2.0`, public `test.jsonl`, `n = 900`, `max_tokens = 2048`)
 
-> **Important caveat:** These two baseline models differ in size, provider, and
-> reasoning configuration; this table illustrates the benchmark's sensitivity and
-> is **not** a model ranking.
+> **Important caveat:** Models are listed alphabetically and differ in size,
+> provider, reasoning configuration, and truncation behavior at `max_tokens=2048`;
+> this table illustrates benchmark sensitivity and is **not** a model ranking.
 
-| Model | `decimal_to_decimal` (95% Wilson CI) | `yupana_to_decimal` (95% Wilson CI) | `yupana_simplify` (95% Wilson CI) | Overall Macro (95% Cluster Boot CI) | Paired Gap (`Y - D`, McNemar `p`) |
-|---|---|---|---|---|---|
-| `google/gemini-3.1-flash-lite-preview` | **100.0%** `[98.7, 100.0]` | **98.0%** `[95.7, 99.1]` | **75.7%** `[70.5, 80.2]` | **91.2%** `[89.4, 92.9]` | `-2.0 pp` (`p = 0.031`) |
-| `openai/gpt-5.4-nano-2026-03-17` | **98.7%** `[96.6, 99.5]` | **76.3%** `[71.2, 80.8]` | **28.3%** `[23.5, 33.7]` | **67.8%** `[65.2, 70.3]` | `-22.3 pp` (`p < 1e-6`) |
+| Model | `decimal_to_decimal` | `yupana_to_decimal` | `yupana_simplify` (Headline / Comp) | Overall Macro (95% Boot CI) | Completed Only | Trunc / Filter | Paired Gap (`Y − D`, McNemar `p`) |
+|---|---|---|---|---|---|---:|---:|
+| `google/gemini-3.1-flash-lite-preview` | **100.0%** | **98.0%** | **75.3%** / 75.8% | **91.1%** `[89.3, 92.8]` | **91.3%** | `2` / `0` | `-2.0 pp` (`0.031`) |
+| `google/gemini-3.5-flash-lite` | **99.7%** | **99.3%** | **74.3%** / 88.1% | **91.1%** `[89.3, 92.8]` | **96.1%** | `47` / `0` | `-0.3 pp` (`1.000`) |
+| `google/gemini-3.6-flash` | **100.0%** | **62.3%** (100% comp) | **6.7%** / 100.0% | **56.3%** `[54.1, 58.6]` | **100.0%** | `393` / `0` | `0.0 pp` (`1.000`) |
+| `openai/gpt-5.4-nano-2026-03-17` | **98.7%** | **76.3%** | **25.3%** / 26.9% | **66.8%** `[64.2, 69.4]` | **68.1%** | `0` / `17` | `-22.3 pp` (`<1e-6`) |
+| `openai/gpt-oss-120b` *(open-weights)* | **92.7%** | **98.0%** | **60.7%** / 94.3% | **83.8%** `[81.7, 85.9]` | **95.1%** | `107` / `0` | **`+5.3 pp`** (`0.0025`) |
 
-Headline accuracy counts truncated (`1/900` for `gemini-3.1-flash-lite-preview`)
-and content-filter-blocked (`9/900` for `gpt-5.4-nano-2026-03-17`) calls as
-failures. Excluding those blocked/truncated calls, completed-only accuracy is
-**91.3%** (`821/899`, `75.9%` on `yupana_simplify`) for
-`google/gemini-3.1-flash-lite-preview` and **68.5%** (`610/891`, `29.2%` on
-`yupana_simplify`) for `openai/gpt-5.4-nano-2026-03-17`.
+- **`reasoning_effort` sweep (`openai/gpt-5.4-nano-2026-03-17`, `--limit 20`, `max_tokens=4096`):**
+  `low`: **89.4%** macro (`86.7%` simplify) | `medium`: **92.8%** macro (`88.3%` simplify) | `high`: **94.4%** macro (`90.0%` simplify), with `0/540` content-filter blocks.
+- **Public vs. `private_test` (`--limit 30`):** `gemini-3.1-flash-lite-preview` `91.1%` vs `91.9%` (`+0.7 pp`); `gpt-5.4-nano` `66.8%` vs `64.1%` (`-2.7 pp`) — overlapping 95% CIs, no evidence of contamination.
+- **Format sensitivity (`ascii_table_o` vs `ascii_table_counts`, `--limit 30`):** `gemini-3.1-flash-lite-preview` `yupana_simplify` `75.3% → 80.0%`; `gpt-5.4-nano` `yupana_to_decimal` `76.3% → 80.0%`, `yupana_simplify` `25.3% → 21.1%`.
 
 ---
 
@@ -213,8 +214,10 @@ failures. Excluding those blocked/truncated calls, completed-only accuracy is
     ran with default reasoning effort (`reasoning_effort` unset) and `max_tokens=2048`.
     `9/300` `yupana_simplify` prompts were blocked by OpenAI's content/usage-policy
     filter (HTTP 400) and are counted as failures in headline accuracy (reported
-    separately as `content_filter`). Determinism across a one-retry check per
-    blocked ID was not re-tested at release time.
+    separately as `content_filter`). On a single retry of those 9 blocked IDs,
+    **8/9 succeeded** (`1/9` remained blocked), confirming the filter is
+    stochastic; a fresh 300-row `yupana_simplify` re-run saw `17/300` blocks
+    while enabling `reasoning_effort` eliminated all blocks (`0/540`).
   - `google/gemini-3.1-flash-lite` (`google/gemini-3.1-flash-lite-preview`) is a
     **preview model** whose weights and behavior may change prior to general
     availability.
@@ -249,7 +252,7 @@ SHA-256 checksums and carries histograms are recorded in `data/manifest.json`.
   title     = {yupana-bench: Inca Yupana (Tawa Pukllay) LLM Addition Benchmark},
   author    = {Contreras, Maria},
   year      = {2026},
-  version   = {0.1.0},
+  version   = {0.2.0},
   url       = {https://huggingface.co/datasets/makitty/yupana-bench},
   note      = {Code licensed under Apache-2.0; dataset licensed under CC-BY-4.0}
 }

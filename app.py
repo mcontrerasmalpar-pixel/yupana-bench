@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_RESULTS_PATH = Path(
-    os.environ.get("YUPANA_RESULTS_PATH", "leaderboard/v0.1/results.json")
+    os.environ.get("YUPANA_RESULTS_PATH", "leaderboard/v0.2/results.json")
 )
 FALLBACK_MOCK_PATH = Path("results/mock_results.json")
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>yupana-bench — Replay &amp; Leaderboard (v0.1 preliminary)</title>
+  <title>yupana-bench — Replay &amp; Leaderboard (v0.2.0)</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -449,10 +449,11 @@
     </header>
 
     <div class="banner" role="note">
-      <strong>v0.1 preliminary, not a model ranking.</strong>
-      Baseline models differ in size, provider, and reasoning configuration. Headline accuracy counts truncated and
-      content-filter-blocked calls as failures (reported separately). Per-task slices report <strong>95% Wilson CIs</strong>;
-      <strong>Overall</strong> is the macro-average across tasks with a <strong>10,000-resample cluster bootstrap 95% CI by <code>pair_id</code></strong>.
+      <strong>v0.2.0 — not a model ranking.</strong>
+      Models differ in size, provider, and reasoning configuration (and some hit <code>max_tokens=2048</code>).
+      Headline accuracy counts truncated and content-filter-blocked calls as failures (reported separately alongside <strong>Completed Only</strong>).
+      Per-task slices report <strong>95% Wilson CIs</strong>; <strong>Overall</strong> is the macro-average across tasks with a
+      <strong>10,000-resample cluster bootstrap 95% CI by <code>pair_id</code></strong>.
     </div>
 
     <div class="meta-bar" id="meta-bar" aria-live="polite">
@@ -1360,7 +1361,7 @@
       initReplayListeners();
       try {
         let resp = await fetch("./results.json", { cache: "no-store" });
-        if (!resp.ok) resp = await fetch("../leaderboard/v0.1/results.json", { cache: "no-store" });
+        if (!resp.ok) resp = await fetch("../leaderboard/v0.2/results.json", { cache: "no-store" });
         if (!resp.ok) throw new Error(`HTTP ${resp.status} loading results.json`);
         const buf = await resp.arrayBuffer();
         const hashHex = await sha256Hex(buf);

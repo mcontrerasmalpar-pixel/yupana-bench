@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "yupana-bench"
 message: "If you use yupana-bench (code under Apache-2.0, dataset under CC-BY-4.0), please cite it as below."
 type: dataset
-version: "0.1.0"
+version: "0.2.0"
 date-released: "2026-12-13"
 license: "Apache-2.0"
 repository-code: "https://github.com/mcontrerasmalpar-pixel/yupana-bench"

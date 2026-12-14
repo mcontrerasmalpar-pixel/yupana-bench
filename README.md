@@ -1,6 +1,6 @@
 # yupana-bench
 
-**Status:** `v0.1` preliminary (2 baseline models evaluated on the 900-row public test split).
+**Status:** `v0.2.0` (5 models evaluated on the 900-row public test split, full cell-by-cell Replay diffs, `reasoning_effort` sweep, format sensitivity, and `private_test` contamination check).
 
 - **GitHub Repository:** https://github.com/mcontrerasmalpar-pixel/yupana-bench
 - **Hugging Face Dataset (CC BY 4.0):** https://huggingface.co/datasets/makitty/yupana-bench
@@ -40,33 +40,49 @@ pedagogical method, Dhavit Prem).
   notebook ([`notebooks/kaggle_baseline.ipynb`](notebooks/kaggle_baseline.ipynb) —
   validated for `nbformat` structure only; not yet executed on Kaggle).
 
-## Preliminary Results (`v0.1`, public `data/test.jsonl`, `n = 900`)
+## Results (`v0.2.0`, public `data/test.jsonl`, `n = 900`, `max_tokens = 2048`)
 
 Headline accuracy counts truncated and safety-filter-blocked calls as failures
-(reported separately). Per-task slices report **95% Wilson CIs** (primary);
-**Overall** is the macro-average across tasks with a **10,000-resample cluster
-bootstrap 95% CI by `pair_id`**.
+(reported separately alongside **Completed Only**). Per-task slices report
+**95% Wilson CIs** (primary); **Overall** is the macro-average across tasks with
+a **10,000-resample cluster bootstrap 95% CI by `pair_id`**.
 
-> **Note:** The two baseline models differ in size, provider, and reasoning
-> configuration (`google/gemini-3.1-flash-lite-preview` is a preview model;
-> `openai/gpt-5.4-nano-2026-03-17` ran with default reasoning effort and
-> `max_tokens=2048` and had 9/300 `yupana_simplify` prompts blocked by OpenAI's
-> content filter). These numbers are preliminary baselines, **not** a model
-> ranking.
+> **Note:** Models are listed alphabetically and differ in size, provider, and
+> reasoning/truncation behavior; this table is **not** a model ranking.
 
-| Model | `decimal_to_decimal` (95% Wilson CI) | `yupana_to_decimal` (95% Wilson CI) | `yupana_simplify` (95% Wilson CI) | Overall Macro (95% Cluster Boot CI) | Paired Gap (`Y - D`, McNemar `p`) | Measured Tokens |
-|---|---|---|---|---|---|---:|
-| `google/gemini-3.1-flash-lite-preview` | **100.0%** `[98.7, 100.0]` | **98.0%** `[95.7, 99.1]` | **75.7%** `[70.5, 80.2]` | **91.2%** `[89.4, 92.9]` | `-2.0 pp` (`p = 0.031`) | `653,473` |
-| `openai/gpt-5.4-nano-2026-03-17` | **98.7%** `[96.6, 99.5]` | **76.3%** `[71.2, 80.8]` | **28.3%** `[23.5, 33.7]` | **67.8%** `[65.2, 70.3]` | `-22.3 pp` (`p < 1e-6`) | `546,849` |
+| Model | `decimal_to_decimal` | `yupana_to_decimal` | `yupana_simplify` (Headline / Comp) | Overall Macro (95% Boot CI) | Completed Only | Trunc / Filter | Paired Gap (`Y − D`, McNemar `p`) | Tokens |
+|---|---|---|---|---|---|---:|---:|---:|
+| `google/gemini-3.1-flash-lite-preview` | **100.0%** | **98.0%** | **75.3%** / 75.8% | **91.1%** `[89.3, 92.8]` | **91.3%** | `2` / `0` | `-2.0 pp` (`0.031`) | `654,949` |
+| `google/gemini-3.5-flash-lite` | **99.7%** | **99.3%** | **74.3%** / 88.1% | **91.1%** `[89.3, 92.8]` | **96.1%** | `47` / `0` | `-0.3 pp` (`1.000`) | `880,329` |
+| `google/gemini-3.6-flash` | **100.0%** | **62.3%** (100% comp) | **6.7%** / 100.0% | **56.3%** `[54.1, 58.6]` | **100.0%** | `393` / `0` | `0.0 pp` (`1.000`) | `1,435,477` |
+| `openai/gpt-5.4-nano-2026-03-17` | **98.7%** | **76.3%** | **25.3%** / 26.9% | **66.8%** `[64.2, 69.4]` | **68.1%** | `0` / `17` | `-22.3 pp` (`<1e-6`) | `534,626` |
+| `openai/gpt-oss-120b` *(open-weights)* | **92.7%** | **98.0%** | **60.7%** / 94.3% | **83.8%** `[81.7, 85.9]` | **95.1%** | `107` / `0` | **`+5.3 pp`** (`0.0025`) | `1,058,847` |
 
-Measured cost on the full 900-row public test set is approximately
-**0.55M–0.65M total tokens per model** (`~0.25M` input + `~0.29M–0.41M` output).
-Excluding truncated and content-filter-blocked calls, completed-only accuracy
-is **91.3%** (`821/899`, `75.9%` on `yupana_simplify`) for
-`google/gemini-3.1-flash-lite-preview` and **68.5%** (`610/891`, `29.2%` on
-`yupana_simplify`) for `openai/gpt-5.4-nano-2026-03-17`.
-Full aggregates and public per-call predictions are stored in
-[`leaderboard/v0.1/`](leaderboard/v0.1/).
+### Key `v0.2.0` Controlled Findings
+
+- **`reasoning_effort` sweep (`openai/gpt-5.4-nano-2026-03-17`, `--limit 20`, `max_tokens=4096`):**
+  Enabling `reasoning_effort` lifted `yupana_simplify` from **25.3%** (`default`) to
+  **86.7%** (`low`), **88.3%** (`medium`), and **90.0%** (`high`), raising overall
+  macro accuracy from **66.8% → 94.4%** and eliminating all content-filter false
+  positives (`0/540` calls).
+- **Contamination check (`public` vs `private_test`, `--limit 30`):**
+  `google/gemini-3.1-flash-lite-preview`: `91.1%` public vs `91.9%` private (`+0.7 pp`);
+  `openai/gpt-5.4-nano-2026-03-17`: `66.8%` public vs `64.1%` private (`-2.7 pp`).
+  95% CIs overlap completely — no evidence of contamination.
+- **Format sensitivity (`ascii_table_o` vs `ascii_table_counts`, `--limit 30`):**
+  `gemini-3.1-flash-lite-preview` improved on `yupana_simplify` (`75.3% → 80.0%`),
+  while `gpt-5.4-nano` shifted `+3.7 pp` on `yupana_to_decimal` (`76.3% → 80.0%`)
+  and `-4.2 pp` on `yupana_simplify` (`25.3% → 21.1%`).
+- **Per-row error pattern (`error_analysis.by_board_row`):** Across all models
+  making errors, middle carry rows **`10` and `100`** consistently show the lowest
+  row-level accuracy.
+- **Stochastic safety filter:** Retrying the 9 originally blocked `gpt-5.4-nano`
+  `yupana_simplify` prompts unblocked **8/9** on a single retry (`1/9` remained
+  blocked), confirming non-deterministic safety-filter false positives.
+
+Full `v0.2` aggregates and public per-call predictions (with `raw_response` and
+cell-level `parsed_board` grids) live in [`leaderboard/v0.2/`](leaderboard/v0.2/);
+archived `v0.1` results remain in [`leaderboard/v0.1/`](leaderboard/v0.1/).
 
 ## Installation
 
@@ -174,7 +190,7 @@ See [`CITATION.cff`](CITATION.cff) or use:
   title     = {yupana-bench: Inca Yupana (Tawa Pukllay) LLM Addition Benchmark},
   author    = {Contreras, Maria},
   year      = {2026},
-  version   = {0.1.0},
+  version   = {0.2.0},
   url       = {https://huggingface.co/datasets/makitty/yupana-bench},
   note      = {Code licensed under Apache-2.0; dataset licensed under CC-BY-4.0}
 }

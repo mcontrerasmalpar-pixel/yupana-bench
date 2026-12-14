@@ -2,9 +2,18 @@
 
 All notable changes to **yupana-bench** are documented in this file.
 
-## [Unreleased — v0.2.0 prep]
+## [0.2.0] — 2026-12-13
 
 ### Added
+- **5-model public leaderboard ([`leaderboard/v0.2/`](leaderboard/v0.2/)):**
+  added `openai/gpt-oss-120b` (open-weights 120B), `google/gemini-3.6-flash`,
+  and `google/gemini-3.5-flash-lite`, plus fresh `yupana_simplify` runs with
+  full `raw_response` and cell-by-cell `parsed_board` grids for all 5 models.
+- **Controlled `v0.2.0` analyses:** `reasoning_effort` sweep (`low`/`medium`/`high`
+  lifting `gpt-5.4-nano` `yupana_simplify` from `25.3%` to `90.0%`), public vs.
+  `private_test` zero-contamination verification, `ascii_table_o` vs.
+  `ascii_table_counts` format sensitivity, stochastic safety-filter retry check
+  (`8/9` unblocked), and per-row error analysis (`10` & `100` carry rows).
 - **Reasoning effort support (`models.py`):** `ModelConfig.reasoning_effort`
   (`low` / `medium` / `high`) with automatic HTTP 400 fallback and logging in
   `effective_params`.
