@@ -303,6 +303,7 @@ def _build_prompt(
             "(Tawa Pukllay method).\n"
             "Rows represent powers of 10 (10000, 1000, 100, 10, 1) and columns "
             "represent weights (5, 3, 2, 1).\n"
+            "Columns from left to right are C5, C3, C2, C1 (column 5 is leftmost; column 1 is rightmost).\n"
             f"Each cell value is (row x column x seed count), with counts written as {format_desc}.\n"
             "Provide a legal sequence of Tawa Pukllay moves that reduces the stacked "
             "board to its unique canonical form (fewest seeds per row, max 1 seed per cell).\n\n"

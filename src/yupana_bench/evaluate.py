@@ -871,6 +871,7 @@ def _run_interactive_moves(
         turn_prompt = (
             "You are simplifying a 5x4 Inca yupana board (Tawa Pukllay method) one move at a time.\n"
             "Rows represent powers of 10 (10000, 1000, 100, 10, 1) and columns represent weights (5, 3, 2, 1).\n"
+            "Columns from left to right are C5, C3, C2, C1 (column 5 is leftmost; column 1 is rightmost).\n"
             "Goal: reduce the board to its unique canonical form (fewest seeds per row, max 1 seed per cell).\n\n"
             "Legal Tawa Pukllay moves (apply to target row r in {1, 10, 100, 1000, 10000}):\n"
             "- iskay@r       : requires >=2 in C2 -> C2-2, C3+1, C1+1\n"
@@ -883,7 +884,11 @@ def _run_interactive_moves(
             "- pichana-2-3@r : requires >=1 in C2 and C3 -> C2-1, C3-1, C5+1\n\n"
             f"Current board (turn {turn}):\n"
             f"{current.to_ascii(serialization=serialization)}\n\n"
-            "Reply with ONLY one next move as 'move@row', or 'DONE' if the board is already canonical."
+            "You may briefly check the row counts before deciding, then end your reply with:\n"
+            "Answer: <move>@<row>\n"
+            "or:\n"
+            "Answer: DONE\n"
+            "if the board is already canonical."
         )
         resp = model.generate(turn_prompt)
         last_finish = resp.finish_reason

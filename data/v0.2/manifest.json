@@ -78,12 +78,12 @@
     "train.jsonl": {
       "rows": 600,
       "seed": 42,
-      "sha256": "1f303ccfe2430cfc31382ce99187cf3dfc1f40135a2ea7164bc40b2a2d81e17a"
+      "sha256": "26a23dcfbfa53f936da064b72e8e28282e62a4ae05c36ac6348c43932b524e2a"
     },
     "test.jsonl": {
       "rows": 1200,
       "seed": 43,
-      "sha256": "aaa8e6c6171672034143ebff0ccd7a789068a8ecfc78e992c6fc8a4988d48251"
+      "sha256": "aa00dac24cc924d765bd79494c27eca30d7e8359c732e1b3ffb8627cbeab8411"
     }
   }
 }
