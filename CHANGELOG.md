@@ -2,6 +2,23 @@
 
 All notable changes to **yupana-bench** are documented in this file.
 
+## [0.2.1] — 2026-12-15
+
+### Added
+- **4th paired task `yupana_moves` (`yupana.py`, `generate.py`, `evaluate.py`):**
+  - Formal move execution engine (`apply_move`, `validate_trace`, `simplify_with_trace_steps`) and exact decomposed 5-row BFS optimal path length (`shortest_solution_length`).
+  - `data/v0.2/{train.jsonl,test.jsonl,manifest.json}` (`600` train / `1,200` test rows) preserving all `v0.1` task rows byte-identically apart from `dataset_version`.
+  - Diagnostic evaluation modes: `--with-states` (tracks `state_divergence_step` vs. `first_illegal_step`) and strict `--interactive` (engine feedback per move, `3x` reference cap, `illegal_rate_per_move`).
+  - Partial-credit `progress` (L1 reduction), `rows_canonical_fraction`, `normalized_first_error_step`, and BFS shortest-path efficiency (`mean_steps_minus_bfs_shortest`, `mean_steps_ratio_vs_bfs_shortest`).
+- **5-model `yupana_moves` benchmark (`n = 300` each, `leaderboard/v0.2/`):**
+  - `google/gemini-3.6-flash` (`8192`): **95.3%** (`60.0%` at `4096`), `0.037%` illegal move rate.
+  - `openai/gpt-oss-120b` (`8192`): **56.0%** (`37.7%` at `4096`), `0.45%` illegal move rate (`101 stopped_early`).
+  - `google/gemini-3.1-flash-lite-preview` (`4096`): **19.7%**; `google/gemini-3.5-flash-lite` (`4096`): **13.0%**; `openai/gpt-5.4-nano-2026-03-17` (`4096`): **1.7%**.
+- **Step-by-step `yupana_moves` Replay UI (`space/index.html`, `space/viewer_data/`):**
+  - Side-by-side Reference Trace vs. Model Trace SVG step players with changed-cell highlights, illegal-move error banners, BFS shortest badge, and `yupana_moves` failure/efficiency table.
+
+---
+
 ## [0.2.0] — 2026-12-13
 
 ### Added

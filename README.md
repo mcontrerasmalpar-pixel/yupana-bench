@@ -1,6 +1,6 @@
 # yupana-bench
 
-**Status:** `v0.2.0` (5 models evaluated on the 900-row public test split, full cell-by-cell Replay diffs, `reasoning_effort` sweep, format sensitivity, and `private_test` contamination check).
+**Status:** `v0.2.1` (5 models evaluated across all 4 paired tasks — `decimal_to_decimal`, `yupana_to_decimal`, `yupana_simplify`, and the new step-by-step `yupana_moves` task — with interactive move-trace Replay, BFS shortest-path efficiency, `4096 → 8192` token-budget ablation, `reasoning_effort` sweep, format sensitivity, and `private_test` contamination check).
 
 - **GitHub Repository:** https://github.com/mcontrerasmalpar-pixel/yupana-bench
 - **Hugging Face Dataset (CC BY 4.0):** https://huggingface.co/datasets/makitty/yupana-bench
@@ -57,6 +57,20 @@ a **10,000-resample cluster bootstrap 95% CI by `pair_id`**.
 | `google/gemini-3.6-flash` | **100.0%** | **62.3%** (100% comp) | **6.7%** / 100.0% | **56.3%** `[54.1, 58.6]` | **100.0%** | `393` / `0` | `0.0 pp` (`1.000`) | `1,435,477` |
 | `openai/gpt-5.4-nano-2026-03-17` | **98.7%** | **76.3%** | **25.3%** / 26.9% | **66.8%** `[64.2, 69.4]` | **68.1%** | `0` / `17` | `-22.3 pp` (`<1e-6`) | `534,626` |
 | `openai/gpt-oss-120b` *(open-weights)* | **92.7%** | **98.0%** | **60.7%** / 94.3% | **83.8%** `[81.7, 85.9]` | **95.1%** | `107` / `0` | **`+5.3 pp`** (`0.0025`) | `1,058,847` |
+
+### `yupana_moves` Results (`v0.2`, `data/v0.2/test.jsonl`, `n = 300` per model)
+
+The 4th paired task (`yupana_moves`) requires models to output a legal sequence of Tawa Pukllay board moves (`iskay`, `kimsa`, `pisqa`, `kikin-2/3/5`, `pichana-1-2/2-3`) from the stacked board to canonical form, preventing the decimal-arithmetic shortcut possible on `yupana_simplify`.
+
+| Model (`max_tokens`) | Solved (95% Wilson CI) | Easy / Med / Hard | Truncated | `illegal_rate` / move | Dominant Failure | L1 Progress | Steps vs BFS Shortest |
+|---|---:|---:|---:|---:|---|---:|---:|
+| `google/gemini-3.1-flash-lite-preview` (`4096`) | **19.7%** `[15.6, 24.5]` | 49% / 10% / 0% | `0` | `15.72%` | `precondition_failed` (`193`) | `0.402` | `+0.36` (`1.07×`) |
+| `google/gemini-3.5-flash-lite` (`4096`) | **13.0%** `[9.7, 17.3]` | 34% / 3% / 2% | `0` | `32.89%` | `precondition_failed` (`247`) | `0.253` | `+0.41` (`1.08×`) |
+| `google/gemini-3.6-flash` (`8192`*) | **95.3%** `[92.3, 97.2]` | 100% / 96% / 90% | `1` | **`0.037%`** | `stopped_early` (`12`) | `0.987` | `+1.23` (`1.15×`) |
+| `openai/gpt-5.4-nano-2026-03-17` (`4096`) | **1.7%** `[0.7, 3.8]` | 5% / 0% / 0% | `1` | `69.34%` | `precondition_failed` (`294`) | `0.056` | `+0.00` (`1.00×`) |
+| `openai/gpt-oss-120b` (`8192`*) | **56.0%** `[50.3, 61.5]` | 84% / 57% / 27% | `21` | **`0.45%`** | `stopped_early` (`101`) | `0.750` | `+1.29` (`1.17×`) |
+
+*\*Token-budget ablation:* At `max_tokens=4096`, `gemini-3.6-flash` solved `180/300` (`60.0%`, `117` truncated; `98.4%` on completed) and `gpt-oss-120b` solved `113/300` (`37.7%`, `118` truncated; `62.1%` on completed). Retrying only the truncated calls at `max_tokens=8192` lifted them to **95.3%** and **56.0%**, respectively. Non-reasoning models had `0–1` truncations and failed on board-state tracking and move preconditions.
 
 ### Key `v0.2.0` Controlled Findings
 

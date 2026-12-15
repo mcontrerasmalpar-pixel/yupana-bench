@@ -30,16 +30,16 @@
   "files": {
     "easy.json": {
       "pairs": 100,
-      "bytes": 1184075
+      "bytes": 2067452
     },
     "medium.json": {
       "pairs": 100,
-      "bytes": 1481475
+      "bytes": 2950469
     },
     "hard.json": {
       "pairs": 100,
-      "bytes": 1466239
+      "bytes": 3229282
     }
   },
-  "total_bytes": 4131789
+  "total_bytes": 8247203
 }

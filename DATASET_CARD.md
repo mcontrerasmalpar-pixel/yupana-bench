@@ -22,6 +22,12 @@ configs:
     path: data/train.jsonl
   - split: test
     path: data/test.jsonl
+- config_name: v0.2
+  data_files:
+  - split: train
+    path: data/v0.2/train.jsonl
+  - split: test
+    path: data/v0.2/test.jsonl
 ---
 
 # yupana-bench
@@ -89,12 +95,16 @@ problems in two representations:
 
 ## Dataset Structure
 
-### Splits & Sizes (`v0.1.0`, base `seed=42`: `train seed=42`, `test seed=43`)
+### Splits & Sizes (`v0.1.0` default & `v0.2.0` with `yupana_moves`, base `seed=42`: `train seed=42`, `test seed=43`)
 
-| Split | Rows | Per `(difficulty, task)` cell | File |
-|---|---:|---:|---|
-| `train` | 450 | 50 | `data/train.jsonl` |
-| `test` | 900 | 100 | `data/test.jsonl` |
+| Config | Split | Rows | Per `(difficulty, task)` cell | File |
+|---|---|---:|---:|---|
+| `default` (`v0.1`, 3 tasks) | `train` | 450 | 50 | `data/train.jsonl` |
+| `default` (`v0.1`, 3 tasks) | `test` | 900 | 100 | `data/test.jsonl` |
+| `v0.2` (4 tasks, adds `yupana_moves`) | `train` | 600 | 50 | `data/v0.2/train.jsonl` |
+| `v0.2` (4 tasks, adds `yupana_moves`) | `test` | 1,200 | 100 | `data/v0.2/test.jsonl` |
+
+All `v0.1` task rows in `data/v0.2/` are byte-identical to `data/` apart from `dataset_version`. The 4th task, `yupana_moves`, shares the same `pair_id`s and stacked boards as `yupana_simplify`, requires outputting a legal sequence of Tawa Pukllay moves (`iskay`, `kimsa`, `pisqa`, `kikin-2/3/5`, `pichana-1-2/2-3`) ending in `DONE`, and includes one worked example from `train` (`train-easy-0000`).
 
 A separate held-out `private_test` split is generated locally with an
 unpublished random 64-bit seed and is **never** included in public releases.

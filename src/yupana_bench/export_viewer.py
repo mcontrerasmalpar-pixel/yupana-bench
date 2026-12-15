@@ -27,6 +27,7 @@ from yupana_bench.yupana import (
     ROWS,
     YupanaBoard,
     decimal_to_yupana,
+    shortest_solution_length,
     simplify_with_trace,
     simplify_with_trace_steps,
     stack_boards,
@@ -213,10 +214,15 @@ def export_viewer_data(
                     entry["solved"] = p.get("status") == "correct"
                     entry["error_type"] = p.get("move_error_type")
                     entry["first_error_step"] = p.get("first_error_step")
+                    entry["normalized_first_error_step"] = p.get("normalized_first_error_step")
                     entry["extra_moves"] = p.get("extra_moves", 0)
                     entry["num_legal_steps"] = p.get("num_legal_steps", 0)
                     entry["reference_num_steps"] = p.get("reference_num_steps")
+                    entry["bfs_shortest_steps"] = p.get("bfs_shortest_steps")
                     entry["steps_vs_reference"] = p.get("steps_vs_reference")
+                    entry["steps_vs_bfs_shortest"] = p.get("steps_vs_bfs_shortest")
+                    entry["progress"] = p.get("progress")
+                    entry["rows_canonical_fraction"] = p.get("rows_canonical_fraction")
                     entry["trace"] = p.get("move_trace", [])
                     entry["parsed_board"] = parsed_board
                 if p.get("error"):
@@ -229,6 +235,7 @@ def export_viewer_data(
             "addend_boards": [_grid_to_list(b) for b in addend_boards],
             "stacked_board": _grid_to_list(stacked),
             "answer_board": _grid_to_list(canonical_ans),
+            "bfs_shortest_steps": shortest_solution_length(stacked),
             "reference_trace": trace,
             "models": models_payload,
         }
