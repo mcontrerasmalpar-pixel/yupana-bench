@@ -1,0 +1,89 @@
+{
+  "dataset_version": "0.2.0",
+  "dataset_profile": "v0.2",
+  "canary": "yupana-bench:canary:7f9a3e2c-4b81-4d6e-9c12-8a5e0f4b3d71",
+  "seed": 42,
+  "serialization": "ascii_table_counts",
+  "train_per_cell": 50,
+  "test_per_cell": 100,
+  "few_shot_example_pair_id": "train-easy-0000",
+  "difficulties": [
+    {
+      "name": "easy",
+      "spec": "2x2",
+      "digits": 2,
+      "num_addends": 2
+    },
+    {
+      "name": "medium",
+      "spec": "3x3",
+      "digits": 3,
+      "num_addends": 3
+    },
+    {
+      "name": "hard",
+      "spec": "5x3",
+      "digits": 5,
+      "num_addends": 3
+    }
+  ],
+  "tasks": [
+    "yupana_to_decimal",
+    "yupana_simplify",
+    "decimal_to_decimal",
+    "yupana_moves"
+  ],
+  "max_value": 99999,
+  "carries_histogram": {
+    "train": {
+      "easy": {
+        "0": 12,
+        "1": 26,
+        "2": 12
+      },
+      "medium": {
+        "1": 7,
+        "2": 15,
+        "3": 28
+      },
+      "hard": {
+        "1": 1,
+        "2": 6,
+        "3": 20,
+        "4": 23
+      }
+    },
+    "test": {
+      "easy": {
+        "0": 22,
+        "1": 43,
+        "2": 35
+      },
+      "medium": {
+        "0": 1,
+        "1": 10,
+        "2": 33,
+        "3": 56
+      },
+      "hard": {
+        "0": 1,
+        "1": 3,
+        "2": 13,
+        "3": 42,
+        "4": 41
+      }
+    }
+  },
+  "files": {
+    "train.jsonl": {
+      "rows": 600,
+      "seed": 42,
+      "sha256": "1f303ccfe2430cfc31382ce99187cf3dfc1f40135a2ea7164bc40b2a2d81e17a"
+    },
+    "test.jsonl": {
+      "rows": 1200,
+      "seed": 43,
+      "sha256": "aaa8e6c6171672034143ebff0ccd7a789068a8ecfc78e992c6fc8a4988d48251"
+    }
+  }
+}

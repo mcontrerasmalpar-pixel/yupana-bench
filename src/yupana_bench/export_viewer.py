@@ -28,6 +28,7 @@ from yupana_bench.yupana import (
     YupanaBoard,
     decimal_to_yupana,
     simplify_with_trace,
+    simplify_with_trace_steps,
     stack_boards,
 )
 
@@ -60,69 +61,46 @@ def _classify_model_status(pred: dict[str, Any]) -> str:
 
 
 def _build_reference_trace(stacked: YupanaBoard) -> list[dict[str, Any]]:
-    """Build step-by-step reference trace starting from ``stacked`` using Tawa Pukllay moves."""
-    # Re-run step by step recording board state after each move.
-    grid = [list(r) for r in stacked.grid]
-    _, moves = simplify_with_trace(stacked)
+    """Build step-by-step reference trace starting from ``stacked`` using Tawa Pukllay moves.
 
+    Uses ``simplify_with_trace_steps`` so each step includes ``n``, ``move``, ``row``,
+    ``legal``, ``board_after`` (also aliased as ``board``), ``changed_cells``, and ``error``.
+    """
+    _, raw_moves = simplify_with_trace(stacked)
+    desc_by_idx = {i: m.description for i, m in enumerate(raw_moves, start=1)}
+    move_steps = simplify_with_trace_steps(stacked)
+
+    start_grid = _grid_to_list(stacked)
     steps: list[dict[str, Any]] = [
         {
+            "n": 0,
             "step": 0,
             "move": "start",
             "row": None,
+            "legal": True,
             "description": "Stacked addends (unsimplified)",
-            "board": [list(r) for r in grid],
+            "board": start_grid,
+            "board_after": start_grid,
+            "changed_cells": [],
+            "error": None,
         }
     ]
-
-    row_to_idx = {r: i for i, r in enumerate(ROWS)}
-    for idx, step in enumerate(moves, start=1):
-        r_idx = row_to_idx[step.row]
-        row = grid[r_idx]
-        if step.move == "kikin-5":
-            row[3] -= 5
-            row[0] += 1
-        elif step.move == "kikin-3":
-            row[3] -= 3
-            row[1] += 1
-        elif step.move == "kikin-2":
-            row[3] -= 2
-            row[2] += 1
-        elif step.move == "iskay":
-            row[2] -= 2
-            row[1] += 1
-            row[3] += 1
-        elif step.move == "pichana-1-2":
-            row[3] -= 1
-            row[2] -= 1
-            row[1] += 1
-        elif step.move == "kimsa":
-            row[1] -= 2
-            row[0] += 1
-            row[3] += 1
-        elif step.move == "pichana-2-3":
-            row[2] -= 1
-            row[1] -= 1
-            row[0] += 1
-        elif step.move == "pisqa":
-            row[0] -= 2
-            grid[r_idx - 1][3] += 1
-        else:
-            raise ValueError(f"Unknown move in trace: {step.move!r}")
-
+    for st in move_steps:
+        n = int(st["n"])  # type: ignore[arg-type]
         steps.append(
             {
-                "step": idx,
-                "move": step.move,
-                "row": step.row,
-                "description": step.description,
-                "board": [list(r) for r in grid],
+                "n": n,
+                "step": n,
+                "move": st["move"],
+                "row": st["row"],
+                "legal": st["legal"],
+                "description": desc_by_idx.get(n, ""),
+                "board": st["board_after"],
+                "board_after": st["board_after"],
+                "changed_cells": st["changed_cells"],
+                "error": st["error"],
             }
         )
-
-    final_board = YupanaBoard(tuple(tuple(r) for r in grid))  # type: ignore[arg-type]
-    assert final_board == decimal_to_yupana(stacked.to_int())
-    assert final_board.is_canonical()
     return steps
 
 
@@ -197,13 +175,17 @@ def export_viewer_data(
         for m_info in models_seen:
             mid = m_info["model_id"]
             task_entries: dict[str, Any] = {}
-            for task in ("yupana_simplify", "yupana_to_decimal", "decimal_to_decimal"):
+            for task in (
+                "yupana_simplify",
+                "yupana_to_decimal",
+                "decimal_to_decimal",
+                "yupana_moves",
+            ):
                 p = preds_by_pair[pid].get(task, {}).get(mid)
                 if not p:
                     continue
                 tax_status = _classify_model_status(p)
                 parsed_board = p.get("parsed_board")
-                # For exact-match canonical simplify answers, the board is guaranteed to equal canonical_ans.
                 if (
                     parsed_board is None
                     and task == "yupana_simplify"
@@ -226,6 +208,16 @@ def export_viewer_data(
                     "raw_response": p.get("raw_response"),
                 }
                 if task == "yupana_simplify":
+                    entry["parsed_board"] = parsed_board
+                if task == "yupana_moves":
+                    entry["solved"] = p.get("status") == "correct"
+                    entry["error_type"] = p.get("move_error_type")
+                    entry["first_error_step"] = p.get("first_error_step")
+                    entry["extra_moves"] = p.get("extra_moves", 0)
+                    entry["num_legal_steps"] = p.get("num_legal_steps", 0)
+                    entry["reference_num_steps"] = p.get("reference_num_steps")
+                    entry["steps_vs_reference"] = p.get("steps_vs_reference")
+                    entry["trace"] = p.get("move_trace", [])
                     entry["parsed_board"] = parsed_board
                 if p.get("error"):
                     entry["error"] = p["error"]

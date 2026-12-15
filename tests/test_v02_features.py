@@ -11,7 +11,7 @@ import pytest
 from yupana_bench.evaluate import run_evaluation
 from yupana_bench.generate import (
     DIFFICULTIES_V02,
-    TASKS_V02,
+    TASKS_V02_EXTENDED,
     carry_column_positions,
     generate_dataset,
 )
@@ -67,9 +67,9 @@ def test_v02_dataset_profile_decimal_to_yupana_and_hard_uniform(tmp_path: Path) 
         seed=42,
         train_per_cell=2,
         test_per_cell=3,
-        profile="v0.2",
+        profile="v0.2_extended",
     )
-    assert manifest["tasks"] == list(TASKS_V02)
+    assert manifest["tasks"] == list(TASKS_V02_EXTENDED)
     assert [d["name"] for d in manifest["difficulties"]] == [
         d.name for d in DIFFICULTIES_V02
     ]
@@ -78,8 +78,8 @@ def test_v02_dataset_profile_decimal_to_yupana_and_hard_uniform(tmp_path: Path) 
         json.loads(l)
         for l in (tmp_path / "test.jsonl").read_text(encoding="utf-8").splitlines()
     ]
-    # 4 difficulties x 4 tasks x 3 per cell = 48 rows
-    assert len(test_rows) == 48
+    # 4 difficulties x 5 tasks x 3 per cell = 60 rows
+    assert len(test_rows) == 60
 
     d2y_rows = [r for r in test_rows if r["task"] == "decimal_to_yupana"]
     assert len(d2y_rows) == 12
@@ -90,7 +90,7 @@ def test_v02_dataset_profile_decimal_to_yupana_and_hard_uniform(tmp_path: Path) 
         assert f"Decimal number: {row['answer']}" in row["prompt"]
 
     hu_rows = [r for r in test_rows if r["difficulty"] == "hard_uniform"]
-    assert len(hu_rows) == 12
+    assert len(hu_rows) == 15
     for row in hu_rows:
         assert row["difficulty_spec"] == "4x3"
         assert len(row["addends"]) == 3
@@ -107,7 +107,7 @@ def test_repeats_variance_and_error_analysis_by_carry_and_row(tmp_path: Path) ->
         seed=42,
         train_per_cell=2,
         test_per_cell=4,
-        profile="v0.2",
+        profile="v0.2_extended",
     )
     cfg = ModelConfig(
         name="mock-v02",

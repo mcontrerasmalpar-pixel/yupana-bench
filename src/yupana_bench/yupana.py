@@ -10,6 +10,7 @@ Dhavit Prem's modern pedagogical Tawa Pukllay method, as presented in:
 from __future__ import annotations
 
 import re
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Iterable, Mapping
@@ -59,6 +60,19 @@ _CANONICAL_PATTERNS: frozenset[frozenset[int]] = frozenset(CANONICAL_DIGITS.valu
 _ROW_TO_INDEX: dict[int, int] = {row: idx for idx, row in enumerate(ROWS)}
 _COL_TO_INDEX: dict[int, int] = {col: idx for idx, col in enumerate(COLUMNS)}
 
+# Supported Tawa Pukllay move names.
+VALID_MOVES: tuple[str, ...] = (
+    "iskay",
+    "kimsa",
+    "pisqa",
+    "kikin-2",
+    "kikin-3",
+    "kikin-5",
+    "pichana-1-2",
+    "pichana-2-3",
+)
+_VALID_MOVE_SET: frozenset[str] = frozenset(VALID_MOVES)
+_MOVE_SPEC_RE = re.compile(r"^\s*([a-z0-9-]+)\s*@\s*([0-9]+)\s*$", re.IGNORECASE)
 _ASCII_INT_RE = re.compile(r"[0-9]+")
 _STRICT_O_RE = re.compile(r"o+")
 _LENIENT_SEED_RE = re.compile(r"[oO*●]+")
@@ -366,6 +380,330 @@ def simplify(board: YupanaBoard) -> YupanaBoard:
     """Simplify a stacked yupana board to its unique canonical form."""
     result, _ = simplify_with_trace(board)
     return result
+
+
+def parse_move_spec(move_spec: str) -> tuple[str, int]:
+    """Parse ``'move@row'`` (e.g. ``'kimsa@10'``) into ``(move_name, row_val)``."""
+    if not isinstance(move_spec, str):
+        raise ValueError(f"unparseable: expected str move, got {type(move_spec).__name__}")
+    match = _MOVE_SPEC_RE.fullmatch(move_spec.strip())
+    if not match:
+        raise ValueError(f"unparseable: invalid move syntax {move_spec!r}; expected 'move@row'")
+    move_name = match.group(1).lower()
+    row_val = int(match.group(2))
+    if move_name not in _VALID_MOVE_SET:
+        raise ValueError(
+            f"unparseable: unknown move {move_name!r}; expected one of {VALID_MOVES}"
+        )
+    if row_val not in _ROW_TO_INDEX:
+        raise ValueError(
+            f"unparseable: invalid row {row_val!r}; expected one of {ROWS}"
+        )
+    return move_name, row_val
+
+
+def _board_changed_cells(
+    before: YupanaBoard, after: YupanaBoard
+) -> list[dict[str, int]]:
+    """Return list of cells whose seed count changed between ``before`` and ``after``."""
+    changed: list[dict[str, int]] = []
+    for r_idx, row_val in enumerate(ROWS):
+        for c_idx, col_val in enumerate(COLUMNS):
+            b = before.grid[r_idx][c_idx]
+            a = after.grid[r_idx][c_idx]
+            if b != a:
+                changed.append({"row": row_val, "col": col_val, "before": b, "after": a})
+    return changed
+
+
+def apply_move(
+    board: YupanaBoard, move_spec: str
+) -> tuple[YupanaBoard, list[dict[str, int]]]:
+    """Apply a single Tawa Pukllay move ``'move@row'`` to ``board``.
+
+    Returns:
+        ``(new_board, changed_cells)`` where ``changed_cells`` lists every
+        modified ``{row, col, before, after}`` cell.
+
+    Raises:
+        YupanaOverflowError: If ``pisqa@10000`` is applied (carry out of top row).
+        ValueError: If ``move_spec`` is unparseable or its precondition fails.
+    """
+    move_name, row_val = parse_move_spec(move_spec)
+    r_idx = _ROW_TO_INDEX[row_val]
+    grid = [list(r) for r in board.grid]
+    row = grid[r_idx]  # [C5, C3, C2, C1]
+
+    if move_name == "iskay":
+        if row[2] < 2:
+            raise ValueError(
+                f"precondition_failed: iskay@{row_val} requires >=2 seeds in C2, found {row[2]}"
+            )
+        row[2] -= 2
+        row[1] += 1
+        row[3] += 1
+    elif move_name == "kimsa":
+        if row[1] < 2:
+            raise ValueError(
+                f"precondition_failed: kimsa@{row_val} requires >=2 seeds in C3, found {row[1]}"
+            )
+        row[1] -= 2
+        row[0] += 1
+        row[3] += 1
+    elif move_name == "pisqa":
+        if row[0] < 2:
+            raise ValueError(
+                f"precondition_failed: pisqa@{row_val} requires >=2 seeds in C5, found {row[0]}"
+            )
+        if r_idx == 0:
+            raise YupanaOverflowError(
+                f"overflow: pisqa@{row_val} carries out of top row {ROWS[0]} (max {MAX_VALUE})"
+            )
+        row[0] -= 2
+        grid[r_idx - 1][3] += 1
+    elif move_name == "kikin-2":
+        if row[3] < 2:
+            raise ValueError(
+                f"precondition_failed: kikin-2@{row_val} requires >=2 seeds in C1, found {row[3]}"
+            )
+        row[3] -= 2
+        row[2] += 1
+    elif move_name == "kikin-3":
+        if row[3] < 3:
+            raise ValueError(
+                f"precondition_failed: kikin-3@{row_val} requires >=3 seeds in C1, found {row[3]}"
+            )
+        row[3] -= 3
+        row[1] += 1
+    elif move_name == "kikin-5":
+        if row[3] < 5:
+            raise ValueError(
+                f"precondition_failed: kikin-5@{row_val} requires >=5 seeds in C1, found {row[3]}"
+            )
+        row[3] -= 5
+        row[0] += 1
+    elif move_name == "pichana-1-2":
+        if row[3] < 1 or row[2] < 1:
+            raise ValueError(
+                f"precondition_failed: pichana-1-2@{row_val} requires >=1 in C1 and C2, "
+                f"found C1={row[3]}, C2={row[2]}"
+            )
+        row[3] -= 1
+        row[2] -= 1
+        row[1] += 1
+    elif move_name == "pichana-2-3":
+        if row[2] < 1 or row[1] < 1:
+            raise ValueError(
+                f"precondition_failed: pichana-2-3@{row_val} requires >=1 in C2 and C3, "
+                f"found C2={row[2]}, C3={row[1]}"
+            )
+        row[2] -= 1
+        row[1] -= 1
+        row[0] += 1
+
+    new_board = YupanaBoard(tuple(tuple(r) for r in grid))  # type: ignore[arg-type]
+    return new_board, _board_changed_cells(board, new_board)
+
+
+def validate_trace(
+    board: YupanaBoard,
+    moves: Iterable[str],
+    *,
+    has_done: bool = True,
+) -> dict[str, object]:
+    """Validate a sequence of ``'move@row'`` strings starting from ``board``.
+
+    Stops at the first illegal move. Ignores any moves emitted after ``board``
+    becomes canonical, counting them in ``extra_moves``.
+
+    Returns a dict with:
+        ``solved``, ``clean_solved``, ``error_type``, ``first_error_step``,
+        ``extra_moves``, ``missing_done``, ``num_legal_steps``, ``final_board``,
+        and ``steps`` (list of ``{n, move, row, legal, board_after, changed_cells, error}``).
+    """
+    current = board
+    steps: list[dict[str, object]] = []
+    extra_moves = 0
+    error_type: str | None = None
+    first_error_step: int | None = None
+    step_num = 0
+
+    for raw_move in moves:
+        if current.is_canonical():
+            extra_moves += 1
+            continue
+
+        step_num += 1
+        parsed_name: str = str(raw_move).strip()
+        parsed_row: int | None = None
+        try:
+            parsed_name, parsed_row = parse_move_spec(raw_move)
+            next_board, changed = apply_move(current, raw_move)
+            steps.append(
+                {
+                    "n": step_num,
+                    "move": parsed_name,
+                    "row": parsed_row,
+                    "legal": True,
+                    "board_after": [list(r) for r in next_board.grid],
+                    "changed_cells": changed,
+                    "error": None,
+                }
+            )
+            current = next_board
+        except YupanaOverflowError as exc:
+            error_type = "overflow"
+            first_error_step = step_num
+            steps.append(
+                {
+                    "n": step_num,
+                    "move": parsed_name,
+                    "row": parsed_row,
+                    "legal": False,
+                    "board_after": [list(r) for r in current.grid],
+                    "changed_cells": [],
+                    "error": str(exc),
+                }
+            )
+            break
+        except ValueError as exc:
+            msg = str(exc)
+            error_type = (
+                "precondition_failed"
+                if msg.startswith("precondition_failed:")
+                else "unparseable"
+            )
+            first_error_step = step_num
+            steps.append(
+                {
+                    "n": step_num,
+                    "move": parsed_name,
+                    "row": parsed_row,
+                    "legal": False,
+                    "board_after": [list(r) for r in current.grid],
+                    "changed_cells": [],
+                    "error": msg,
+                }
+            )
+            break
+
+    if error_type is not None:
+        solved = False
+    elif current.is_canonical():
+        solved = True
+    else:
+        solved = False
+        error_type = "stopped_early"
+        first_error_step = step_num + 1
+
+    num_legal = sum(1 for s in steps if s["legal"])
+    return {
+        "solved": solved,
+        "clean_solved": solved and extra_moves == 0,
+        "error_type": error_type,
+        "first_error_step": first_error_step,
+        "extra_moves": extra_moves,
+        "missing_done": solved and not has_done,
+        "num_legal_steps": num_legal,
+        "final_board": [list(r) for r in current.grid],
+        "steps": steps,
+    }
+
+
+def simplify_with_trace_steps(board: YupanaBoard) -> list[dict[str, object]]:
+    """Return the reference ``simplify_with_trace`` trajectory in ``validate_trace`` step format.
+
+    Note: This reference trajectory is for comparison only, not a unique answer key.
+    """
+    _, raw_moves = simplify_with_trace(board)
+    move_specs = [f"{step.move}@{step.row}" for step in raw_moves]
+    validated = validate_trace(board, move_specs, has_done=True)
+    assert validated["solved"] is True
+    return validated["steps"]  # type: ignore[return-value]
+
+
+def _is_canonical_row(row_counts: tuple[int, int, int, int]) -> bool:
+    if any(c > 1 for c in row_counts):
+        return False
+    active = frozenset(col for col, cnt in zip(COLUMNS, row_counts) if cnt == 1)
+    return active in _CANONICAL_PATTERNS
+
+
+def _bfs_single_row_min_moves(
+    start: tuple[int, int, int, int], *, allow_pisqa: bool
+) -> int:
+    """Exact shortest move sequence length to make a single row canonical.
+
+    Each ``pisqa`` removes 2 seeds from C5 (carrying 1 seed to the next row).
+    """
+    if _is_canonical_row(start):
+        return 0
+
+    visited: set[tuple[int, int, int, int]] = {start}
+    queue: deque[tuple[tuple[int, int, int, int], int]] = deque([(start, 0)])
+
+    while queue:
+        (c5, c3, c2, c1), dist = queue.popleft()
+        neighbors: list[tuple[int, int, int, int]] = []
+        if c2 >= 2:  # iskay
+            neighbors.append((c5, c3 + 1, c2 - 2, c1 + 1))
+        if c3 >= 2:  # kimsa
+            neighbors.append((c5 + 1, c3 - 2, c2, c1 + 1))
+        if allow_pisqa and c5 >= 2:  # pisqa (carry out)
+            neighbors.append((c5 - 2, c3, c2, c1))
+        if c1 >= 2:  # kikin-2
+            neighbors.append((c5, c3, c2 + 1, c1 - 2))
+        if c1 >= 3:  # kikin-3
+            neighbors.append((c5, c3 + 1, c2, c1 - 3))
+        if c1 >= 5:  # kikin-5
+            neighbors.append((c5 + 1, c3, c2, c1 - 5))
+        if c1 >= 1 and c2 >= 1:  # pichana-1-2
+            neighbors.append((c5, c3 + 1, c2 - 1, c1 - 1))
+        if c2 >= 1 and c3 >= 1:  # pichana-2-3
+            neighbors.append((c5 + 1, c3 - 1, c2 - 1, c1))
+
+        next_dist = dist + 1
+        for nxt in neighbors:
+            if _is_canonical_row(nxt):
+                return next_dist
+            if nxt not in visited:
+                visited.add(nxt)
+                queue.append((nxt, next_dist))
+
+    raise YupanaOverflowError("Row cannot be simplified without overflowing top row")
+
+
+def shortest_solution_length(board: YupanaBoard) -> int:
+    """Compute the exact BFS shortest legal move sequence length to simplify ``board``.
+
+    Because the number of ``pisqa`` carries out of each row is uniquely determined
+    by arithmetic place value and incoming carries only monotonically enable moves,
+    the global shortest path decomposes into 5 exact single-row BFS shortest paths.
+    """
+    if board.to_int() > MAX_VALUE:
+        raise YupanaOverflowError(
+            f"Board value {board.to_int()} exceeds maximum {MAX_VALUE}"
+        )
+
+    total_moves = 0
+    carry_in = 0
+    # Bottom-up: row 1 (idx 4) .. row 10000 (idx 0).
+    for r_idx in range(len(ROWS) - 1, -1, -1):
+        c5, c3, c2, c1 = board.grid[r_idx]
+        c1_eff = c1 + carry_in
+        row_total = 5 * c5 + 3 * c3 + 2 * c2 + c1_eff
+        carry_out = row_total // 10
+        allow_pisqa = r_idx > 0
+        if not allow_pisqa and carry_out > 0:
+            raise YupanaOverflowError(
+                f"Carry out of row {ROWS[0]} exceeds maximum value {MAX_VALUE}"
+            )
+        total_moves += _bfs_single_row_min_moves(
+            (c5, c3, c2, c1_eff), allow_pisqa=allow_pisqa
+        )
+        carry_in = carry_out
+
+    return total_moves
 
 
 def _parse_cell_token_strict(token: str, serialization: str) -> int:

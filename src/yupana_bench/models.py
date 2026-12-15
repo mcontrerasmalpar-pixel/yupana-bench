@@ -24,6 +24,7 @@ from yupana_bench.yupana import (
     decimal_to_yupana,
     parse_ascii_table,
     simplify,
+    simplify_with_trace,
 )
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -387,6 +388,7 @@ class MockModel(BaseModel):
             "decimal_to_decimal": 0.95,
             "yupana_to_decimal": 0.75,
             "yupana_simplify": 0.65,
+            "yupana_moves": 0.70,
             "decimal_to_yupana": 0.70,
             **config.mock_accuracy,
         }
@@ -398,6 +400,15 @@ class MockModel(BaseModel):
             if "repeated 'o'" in prompt
             else SERIALIZATION_COUNTS
         )
+
+        if "Current board (turn " in prompt:
+            board, _ = parse_ascii_table(prompt, serialization=serialization, strict=False)
+            return "yupana_moves_turn", board.to_int(), serialization
+
+        if "Legal Tawa Pukllay moves" in prompt and "Now solve this board:" in prompt:
+            tail = prompt.split("Now solve this board:", 1)[1]
+            board, _ = parse_ascii_table(tail, serialization=serialization, strict=False)
+            return "yupana_moves", board.to_int(), serialization
 
         if "Decimal number:" in prompt:
             m = _DECIMAL_TO_YUPANA_RE.search(prompt)
@@ -467,7 +478,33 @@ class MockModel(BaseModel):
         if not is_correct and pred_val == true_sum:
             pred_val = (true_sum + 1) % 100_000
 
-        if task in ("yupana_simplify", "decimal_to_yupana"):
+        if task == "yupana_moves_turn":
+            board, _ = parse_ascii_table(prompt, serialization=serialization, strict=False)
+            _, ref_moves = simplify_with_trace(board)
+            if not ref_moves:
+                text = "DONE"
+            elif self._rng.random() < self._accuracy.get("yupana_moves", 0.7):
+                text = f"{ref_moves[0].move}@{ref_moves[0].row}"
+            else:
+                text = "iskay@10000"  # Deliberately likely-illegal move for testing
+        elif task == "yupana_moves":
+            tail = prompt.split("Now solve this board:", 1)[1]
+            board, _ = parse_ascii_table(tail, serialization=serialization, strict=False)
+            _, ref_moves = simplify_with_trace(board)
+            if is_correct:
+                lines = [
+                    f"{i}. {m.move}@{m.row}" for i, m in enumerate(ref_moves, start=1)
+                ]
+                lines.append("DONE")
+                text = "Answer:\n" + "\n".join(lines)
+            else:
+                # Inject a realistic illegal move (or stopped_early) for testing.
+                if ref_moves:
+                    lines = [f"1. {ref_moves[0].move}@{ref_moves[0].row}", "2. pisqa@10000", "DONE"]
+                else:
+                    lines = ["1. iskay@10", "DONE"]
+                text = "Answer:\n" + "\n".join(lines)
+        elif task in ("yupana_simplify", "decimal_to_yupana"):
             board_str = decimal_to_yupana(pred_val).to_ascii(serialization=serialization)
             text = f"Canonical board:\nAnswer:\n{board_str}"
         else:

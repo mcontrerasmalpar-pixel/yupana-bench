@@ -29,6 +29,7 @@ from yupana_bench.yupana import (
     SERIALIZATION_O,
     decimal_to_yupana,
     simplify,
+    simplify_with_trace,
     stack_boards,
 )
 
@@ -44,6 +45,13 @@ TASKS_V02: tuple[str, ...] = (
     "yupana_to_decimal",
     "yupana_simplify",
     "decimal_to_decimal",
+    "yupana_moves",
+)
+TASKS_V02_EXTENDED: tuple[str, ...] = (
+    "yupana_to_decimal",
+    "yupana_simplify",
+    "decimal_to_decimal",
+    "yupana_moves",
     "decimal_to_yupana",
 )
 
@@ -167,13 +175,67 @@ def _serialization_description(serialization: str) -> str:
     raise ValueError(f"Unsupported yupana serialization: {serialization!r}")
 
 
+_MOVES_RULES_TABLE: str = (
+    "Legal Tawa Pukllay moves (apply to target row r in {1, 10, 100, 1000, 10000}):\n"
+    "- iskay@r       : requires >=2 in C2 -> C2-2, C3+1, C1+1\n"
+    "- kimsa@r       : requires >=2 in C3 -> C3-2, C5+1, C1+1\n"
+    "- pisqa@r       : requires >=2 in C5 -> C5-2, C1+1 in row 10*r (illegal at row 10000)\n"
+    "- kikin-2@r     : requires >=2 in C1 -> C1-2, C2+1\n"
+    "- kikin-3@r     : requires >=3 in C1 -> C1-3, C3+1\n"
+    "- kikin-5@r     : requires >=5 in C1 -> C1-5, C5+1\n"
+    "- pichana-1-2@r : requires >=1 in C1 and C2 -> C1-1, C2-1, C3+1\n"
+    "- pichana-2-3@r : requires >=1 in C2 and C3 -> C2-1, C3-1, C5+1"
+)
+
+
+def _select_train_worked_example(
+    seed: int = 42, serialization: str = DEFAULT_SERIALIZATION
+) -> tuple[str, str]:
+    """Select one deterministic worked example from TRAIN (with a carry move)
+    for inclusion in ``yupana_moves`` prompts.
+
+    Returns ``(pair_id, formatted_example_block)``.
+    """
+    rng = random.Random(seed)
+    used: set[tuple[int, ...]] = set()
+    chosen_pid: str | None = None
+    chosen_addends: tuple[int, ...] | None = None
+
+    for diff in DIFFICULTIES:
+        problems = _sample_unique_problems(rng, diff, 50, used)
+        used.update(_canonical_addend_key(p) for p in problems)
+        if chosen_pid is None:
+            for idx, addends in enumerate(problems):
+                stacked = stack_boards(decimal_to_yupana(a) for a in addends)
+                _, moves = simplify_with_trace(stacked)
+                if 3 <= len(moves) <= 5 and any(m.move == "pisqa" for m in moves):
+                    chosen_pid = f"train-{diff.name}-{idx:04d}"
+                    chosen_addends = addends
+                    break
+
+    assert chosen_pid is not None and chosen_addends is not None
+    stacked = stack_boards(decimal_to_yupana(a) for a in chosen_addends)
+    _, moves = simplify_with_trace(stacked)
+    move_lines = "\n".join(
+        f"{i}. {m.move}@{m.row}" for i, m in enumerate(moves, start=1)
+    )
+    example_block = (
+        f"Worked example (from train, {chosen_pid}):\n"
+        f"Stacked board:\n{stacked.to_ascii(serialization=serialization)}\n"
+        f"Answer:\n{move_lines}\nDONE"
+    )
+    return chosen_pid, example_block
+
+
 def _build_prompt(
     task: str,
     addends: Sequence[int],
     answer: int,
     serialization: str,
-) -> tuple[str, str | None]:
-    """Build ``(prompt, answer_board_or_none)`` for a single example."""
+    *,
+    worked_example: str | None = None,
+) -> tuple[str, str | None, list[str] | None]:
+    """Build ``(prompt, answer_board_or_none, reference_moves_or_none)``."""
     if task == "decimal_to_decimal":
         expr = " + ".join(str(a) for a in addends)
         prompt = (
@@ -182,7 +244,7 @@ def _build_prompt(
             "End your response with a single line in the exact format:\n"
             "Answer: <integer>"
         )
-        return prompt, None
+        return prompt, None, None
 
     boards = [decimal_to_yupana(a) for a in addends]
     format_desc = _serialization_description(serialization)
@@ -204,7 +266,7 @@ def _build_prompt(
             "End your response with a single line in the exact format:\n"
             "Answer: <integer>"
         )
-        return prompt, None
+        return prompt, None, None
 
     if task == "yupana_simplify":
         stacked = stack_boards(boards)
@@ -228,7 +290,36 @@ def _build_prompt(
             "Answer:\n"
             "<table here>"
         )
-        return prompt, canonical.to_ascii(serialization=serialization)
+        return prompt, canonical.to_ascii(serialization=serialization), None
+
+    if task == "yupana_moves":
+        stacked = stack_boards(boards)
+        canonical, moves = simplify_with_trace(stacked)
+        assert canonical == decimal_to_yupana(answer)
+        ref_moves = [f"{m.move}@{m.row}" for m in moves]
+        example_section = f"\n\n{worked_example}" if worked_example else ""
+        prompt = (
+            "You are given an unsimplified (stacked) 5x4 Inca yupana board "
+            "(Tawa Pukllay method).\n"
+            "Rows represent powers of 10 (10000, 1000, 100, 10, 1) and columns "
+            "represent weights (5, 3, 2, 1).\n"
+            f"Each cell value is (row x column x seed count), with counts written as {format_desc}.\n"
+            "Provide a legal sequence of Tawa Pukllay moves that reduces the stacked "
+            "board to its unique canonical form (fewest seeds per row, max 1 seed per cell).\n\n"
+            f"{_MOVES_RULES_TABLE}"
+            f"{example_section}\n\n"
+            "Now solve this board:\n"
+            "Stacked board:\n"
+            f"{stacked.to_ascii(serialization=serialization)}\n\n"
+            'Output one move per line as "N. move@row", then DONE on its own line '
+            "(if already canonical, output DONE immediately).\n"
+            "End your response with:\n"
+            "Answer:\n"
+            "1. <move>@<row>\n"
+            "...\n"
+            "DONE"
+        )
+        return prompt, canonical.to_ascii(serialization=serialization), ref_moves
 
     if task == "decimal_to_yupana":
         canonical = decimal_to_yupana(answer)
@@ -247,7 +338,7 @@ def _build_prompt(
             "Answer:\n"
             "<table here>"
         )
-        return prompt, canonical.to_ascii(serialization=serialization)
+        return prompt, canonical.to_ascii(serialization=serialization), None
 
     raise ValueError(f"Unknown task: {task!r}")
 
@@ -256,8 +347,12 @@ def _resolve_profile(profile: str) -> tuple[tuple[DifficultySpec, ...], tuple[st
     if profile == "v0.1":
         return DIFFICULTIES, TASKS
     if profile == "v0.2":
-        return DIFFICULTIES_V02, TASKS_V02
-    raise ValueError(f"Unsupported dataset profile: {profile!r}; expected 'v0.1' or 'v0.2'")
+        return DIFFICULTIES, TASKS_V02
+    if profile == "v0.2_extended":
+        return DIFFICULTIES_V02, TASKS_V02_EXTENDED
+    raise ValueError(
+        f"Unsupported dataset profile: {profile!r}; expected 'v0.1', 'v0.2', or 'v0.2_extended'"
+    )
 
 
 def generate_split_records(
@@ -270,6 +365,7 @@ def generate_split_records(
     exclude_keys: set[tuple[int, ...]] | None = None,
     include_seed: bool = True,
     profile: str = "v0.1",
+    worked_example: str | None = None,
 ) -> tuple[list[dict[str, Any]], set[tuple[int, ...]], dict[str, dict[str, int]]]:
     """Generate deterministic dataset records for a single split.
 
@@ -315,7 +411,13 @@ def generate_split_records(
             ):
                 answer = sum(addends)
                 assert answer <= MAX_VALUE
-                prompt, answer_board = _build_prompt(task, addends, answer, serialization)
+                prompt, answer_board, ref_moves = _build_prompt(
+                    task,
+                    addends,
+                    answer,
+                    serialization,
+                    worked_example=worked_example,
+                )
 
                 record: dict[str, Any] = {
                     "id": f"{split}-{task}-{diff.name}-{idx:04d}",
@@ -338,6 +440,8 @@ def generate_split_records(
                     record["seed"] = seed
                 if answer_board is not None:
                     record["answer_board"] = answer_board
+                if ref_moves is not None:
+                    record["reference_moves"] = ref_moves
                 records.append(record)
 
     return records, used_keys, carries_histogram
@@ -386,6 +490,13 @@ def generate_dataset(
     train_seed = seed
     test_seed = seed + 1
 
+    few_shot_pair_id: str | None = None
+    worked_example: str | None = None
+    if "yupana_moves" in tasks:
+        few_shot_pair_id, worked_example = _select_train_worked_example(
+            seed=train_seed, serialization=serialization
+        )
+
     train_records, train_used, train_hist = generate_split_records(
         split="train",
         seed=train_seed,
@@ -394,6 +505,7 @@ def generate_dataset(
         dataset_version=dataset_version,
         include_seed=True,
         profile=profile,
+        worked_example=worked_example,
     )
     test_records, test_used, test_hist = generate_split_records(
         split="test",
@@ -404,15 +516,18 @@ def generate_dataset(
         exclude_keys=train_used,
         include_seed=True,
         profile=profile,
+        worked_example=worked_example,
     )
 
     public_manifest: dict[str, Any] = {
         "dataset_version": dataset_version,
+        "dataset_profile": profile,
         "canary": BENCHMARK_CANARY,
         "seed": seed,
         "serialization": serialization,
         "train_per_cell": train_per_cell,
         "test_per_cell": test_per_cell,
+        "few_shot_example_pair_id": few_shot_pair_id,
         "difficulties": [
             {
                 "name": d.name,
@@ -453,6 +568,7 @@ def generate_dataset(
             exclude_keys=train_used | test_used,
             include_seed=False,
             profile=profile,
+            worked_example=worked_example,
         )
         private_manifest: dict[str, Any] = {
             "dataset_version": dataset_version,
@@ -523,9 +639,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--dataset-profile",
-        choices=["v0.1", "v0.2"],
+        choices=["v0.1", "v0.2", "v0.2_extended"],
         default="v0.1",
-        help="Dataset profile: 'v0.1' (3x3 frozen schema) or 'v0.2' (+decimal_to_yupana, +hard_uniform).",
+        help="Dataset profile: 'v0.1' (3 tasks), 'v0.2' (+yupana_moves over same pair_ids), or 'v0.2_extended' (+decimal_to_yupana, +hard_uniform).",
     )
     return parser
 

@@ -33,8 +33,15 @@ from yupana_bench.yupana import (
     DEFAULT_SERIALIZATION,
     ROWS,
     YupanaBoard,
+    YupanaOverflowError,
+    apply_move,
     decimal_to_yupana,
     parse_ascii_table,
+    parse_move_spec,
+    shortest_solution_length,
+    simplify_with_trace,
+    stack_boards,
+    validate_trace,
 )
 
 _WILSON_Z_95 = 1.959963984540054
@@ -44,6 +51,14 @@ _ANSWER_LINE_RE = re.compile(
 )
 _ANSWER_BLOCK_RE = re.compile(r"(?:\*\*|`)?\bAnswer\s*:?(?:\*\*|`)?", re.IGNORECASE)
 _ASCII_NUM_RE = re.compile(r"[0-9][0-9,]*")
+_MOVE_LINE_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\*\*|__)?(?:\d+\s*[.):\-]\s*)?(?:\*\*|__)?\s*(?:`|\*\*|__)?\s*([a-z0-9-]+\s*@\s*[0-9]+)",
+    re.IGNORECASE,
+)
+_DONE_LINE_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\*\*|__)?(?:\d+\s*[.):\-]\s*)?(?:\*\*|__)?\s*(?:`|\*\*|__)?\s*DONE\b",
+    re.IGNORECASE,
+)
 
 CARRY_BINS: tuple[str, ...] = ("0-1", "2", "3", "4+")
 
@@ -198,6 +213,136 @@ def parse_yupana_answer(
         return None, "unparseable"
 
 
+def _extract_moves_from_block(block: str) -> tuple[list[str], bool]:
+    """Extract ``'move@row'`` lines and ``DONE`` flag from a text block."""
+    moves: list[str] = []
+    has_done = False
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if _DONE_LINE_RE.match(line):
+            has_done = True
+            break
+        m = _MOVE_LINE_RE.match(line)
+        if m:
+            moves.append(re.sub(r"\s+", "", m.group(1)).lower())
+    return moves, has_done
+
+
+def parse_moves_answer(text: str) -> tuple[list[str], bool, str]:
+    """Parse a ``yupana_moves`` response into ``(moves, has_done, parse_mode)``.
+
+    Tolerant of numbering (``1.``, ``2)``), bullets, markdown bold/backticks,
+    and interleaved board states (``--with-states``).
+    """
+    if not text:
+        return [], False, "unparseable"
+
+    markers = list(_ANSWER_BLOCK_RE.finditer(text))
+    if markers:
+        after = text[markers[-1].end() :]
+        moves, has_done = _extract_moves_from_block(after)
+        if moves or has_done:
+            return moves, has_done, "answer_block_moves"
+
+    moves, has_done = _extract_moves_from_block(text)
+    if moves or has_done:
+        return moves, has_done, "fallback_moves"
+
+    return [], False, "unparseable"
+
+
+def _extract_moves_and_states_from_block(
+    block: str, serialization: str
+) -> tuple[list[tuple[str, YupanaBoard | None]], bool]:
+    """Extract ``(move_str, optional_board_after)`` pairs from a ``--with-states`` block."""
+    items: list[tuple[str, YupanaBoard | None]] = []
+    has_done = False
+    cur_move: str | None = None
+    buf: list[str] = []
+
+    def _flush() -> None:
+        nonlocal cur_move, buf
+        if cur_move is None:
+            return
+        board: YupanaBoard | None = None
+        if buf:
+            try:
+                board, _ = parse_ascii_table(
+                    "\n".join(buf), serialization=serialization, strict=False
+                )
+            except ValueError:
+                board = None
+        items.append((cur_move, board))
+        cur_move = None
+        buf = []
+
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if _DONE_LINE_RE.match(line):
+            _flush()
+            has_done = True
+            break
+        m = _MOVE_LINE_RE.match(line)
+        if m:
+            _flush()
+            cur_move = re.sub(r"\s+", "", m.group(1)).lower()
+        elif cur_move is not None:
+            buf.append(raw_line)
+    _flush()
+    return items, has_done
+
+
+def parse_moves_with_states_answer(
+    text: str, serialization: str = DEFAULT_SERIALIZATION
+) -> tuple[list[tuple[str, YupanaBoard | None]], bool, str]:
+    """Parse a ``--with-states`` response into ``([(move, board_or_None), ...], has_done, mode)``."""
+    if not text:
+        return [], False, "unparseable"
+
+    markers = list(_ANSWER_BLOCK_RE.finditer(text))
+    if markers:
+        after = text[markers[-1].end() :]
+        items, has_done = _extract_moves_and_states_from_block(after, serialization)
+        if items or has_done:
+            return items, has_done, "answer_block_moves_with_states"
+
+    items, has_done = _extract_moves_and_states_from_block(text, serialization)
+    if items or has_done:
+        return items, has_done, "fallback_moves_with_states"
+
+    return [], False, "unparseable"
+
+
+def _compute_progress_metrics(
+    stacked: YupanaBoard,
+    final_grid: Sequence[Sequence[int]],
+    target: YupanaBoard,
+) -> tuple[float, float]:
+    """Return ``(l1_progress, rows_canonical_fraction)`` for a ``yupana_moves`` trace.
+
+    ``l1_progress`` is ``max(0.0, 1.0 - L1(final, target) / L1(stacked, target))``.
+    ``rows_canonical_fraction`` is the fraction of the 5 rows matching ``target``.
+    """
+    l1_init = sum(
+        abs(stacked.grid[r][c] - target.grid[r][c]) for r in range(5) for c in range(4)
+    )
+    l1_final = sum(
+        abs(final_grid[r][c] - target.grid[r][c]) for r in range(5) for c in range(4)
+    )
+    if l1_init == 0:
+        progress = 1.0 if l1_final == 0 else 0.0
+    else:
+        progress = max(0.0, round(1.0 - (l1_final / l1_init), 6))
+    rows_canon = sum(
+        1 for r in range(5) if tuple(final_grid[r]) == target.grid[r]
+    ) / 5.0
+    return progress, round(rows_canon, 6)
+
+
 def load_jsonl(path: str | Path) -> list[dict[str, Any]]:
     """Load records from a JSONL file."""
     return [
@@ -309,6 +454,140 @@ def compute_yupana_simplify_taxonomy(
         "parse_strict": strict_count,
         "parse_lenient": lenient_count,
         "parse_modes": dict(sorted(parse_modes.items())),
+    }
+
+
+def compute_yupana_moves_metrics(
+    records: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute aggregate metrics for ``yupana_moves`` calls."""
+    move_recs = [r for r in records if r["task"] == "yupana_moves"]
+    n = len(move_recs)
+    if n == 0:
+        return {}
+
+    n_solved = sum(1 for r in move_recs if r["status"] == "correct")
+    n_clean = sum(
+        1 for r in move_recs if r["status"] == "correct" and (r.get("extra_moves") or 0) == 0
+    )
+    error_counts: Counter[str] = Counter()
+    first_err_steps: list[int] = []
+    norm_first_err_steps: list[float] = []
+    first_illegal_steps: list[int] = []
+    state_div_steps: list[int] = []
+    diverged_before_illegal_n = 0
+    step_deltas: list[int] = []
+    step_ratios: list[float] = []
+    bfs_deltas: list[int] = []
+    bfs_ratios: list[float] = []
+    progress_vals: list[float] = []
+    rows_canon_vals: list[float] = []
+    total_extra = 0
+    total_attempted_moves = 0
+    total_illegal_moves = 0
+
+    for r in move_recs:
+        total_extra += int(r.get("extra_moves") or 0)
+        if r.get("progress") is not None:
+            progress_vals.append(float(r["progress"]))
+        if r.get("rows_canonical_fraction") is not None:
+            rows_canon_vals.append(float(r["rows_canonical_fraction"]))
+        if r.get("attempted_moves") is not None:
+            total_attempted_moves += int(r["attempted_moves"])
+        if r.get("illegal_moves") is not None:
+            total_illegal_moves += int(r["illegal_moves"])
+
+        sd = r.get("state_divergence_step")
+        fi = r.get("first_illegal_step")
+        if sd is not None:
+            state_div_steps.append(int(sd))
+        if fi is not None:
+            first_illegal_steps.append(int(fi))
+        if sd is not None and fi is not None and int(sd) < int(fi):
+            diverged_before_illegal_n += 1
+
+        if r["status"] == "truncated":
+            error_counts["truncated"] += 1
+        elif r["status"] == "api_error":
+            error_counts["api_error"] += 1
+        elif r["status"] != "correct":
+            etype = r.get("move_error_type") or "unparseable"
+            error_counts[etype] += 1
+            if r.get("first_error_step") is not None:
+                first_err_steps.append(int(r["first_error_step"]))
+            if r.get("normalized_first_error_step") is not None:
+                norm_first_err_steps.append(float(r["normalized_first_error_step"]))
+        else:
+            ref_n = r.get("reference_num_steps")
+            bfs_n = r.get("bfs_shortest_steps")
+            got_n = r.get("num_legal_steps")
+            if ref_n is not None and got_n is not None:
+                step_deltas.append(got_n - ref_n)
+                if ref_n > 0:
+                    step_ratios.append(got_n / ref_n)
+            if bfs_n is not None and got_n is not None:
+                bfs_deltas.append(got_n - bfs_n)
+                if bfs_n > 0:
+                    bfs_ratios.append(got_n / bfs_n)
+
+    lo, hi = wilson_ci(n_solved, n)
+    c_lo, c_hi = wilson_ci(n_clean, n)
+    return {
+        "n": n,
+        "solved": n_solved,
+        "solved_rate": round(n_solved / n, 6),
+        "solved_ci_95": [lo, hi],
+        "clean_solved": n_clean,
+        "clean_solved_rate": round(n_clean / n, 6),
+        "clean_solved_ci_95": [c_lo, c_hi],
+        "first_error_step_n": len(first_err_steps),
+        "avg_first_error_step": (
+            round(statistics.mean(first_err_steps), 3) if first_err_steps else None
+        ),
+        "normalized_first_error_step_n": len(norm_first_err_steps),
+        "avg_normalized_first_error_step": (
+            round(statistics.mean(norm_first_err_steps), 4)
+            if norm_first_err_steps
+            else None
+        ),
+        "first_illegal_step_n": len(first_illegal_steps),
+        "avg_first_illegal_step": (
+            round(statistics.mean(first_illegal_steps), 3)
+            if first_illegal_steps
+            else None
+        ),
+        "state_divergence_n": len(state_div_steps),
+        "avg_state_divergence_step": (
+            round(statistics.mean(state_div_steps), 3) if state_div_steps else None
+        ),
+        "diverged_before_illegal_n": diverged_before_illegal_n,
+        "error_types": dict(sorted(error_counts.items())),
+        "total_extra_moves": total_extra,
+        "total_attempted_moves": total_attempted_moves,
+        "total_illegal_moves": total_illegal_moves,
+        "illegal_rate_per_move": (
+            round(total_illegal_moves / total_attempted_moves, 6)
+            if total_attempted_moves > 0
+            else None
+        ),
+        "mean_progress": (
+            round(statistics.mean(progress_vals), 4) if progress_vals else None
+        ),
+        "mean_rows_canonical_fraction": (
+            round(statistics.mean(rows_canon_vals), 4) if rows_canon_vals else None
+        ),
+        "mean_steps_minus_bfs_shortest": (
+            round(statistics.mean(bfs_deltas), 3) if bfs_deltas else None
+        ),
+        "mean_steps_ratio_vs_bfs_shortest": (
+            round(statistics.mean(bfs_ratios), 4) if bfs_ratios else None
+        ),
+        "mean_steps_minus_reference": (
+            round(statistics.mean(step_deltas), 3) if step_deltas else None
+        ),
+        "mean_steps_ratio_vs_reference": (
+            round(statistics.mean(step_ratios), 4) if step_ratios else None
+        ),
     }
 
 
@@ -469,6 +748,7 @@ def summarize_model_predictions(
         "by_carries_bin": by_carries_bin,
         "by_task_and_carries_bin": by_task_and_carries_bin,
         "yupana_simplify_taxonomy": compute_yupana_simplify_taxonomy(call_records),
+        "yupana_moves_metrics": compute_yupana_moves_metrics(call_records),
         "error_analysis": compute_error_analysis(call_records),
         "paired_yupana_vs_decimal": compute_paired_analysis(call_records),
         "predictions": list(call_records),
@@ -564,11 +844,178 @@ def compute_paired_analysis(records: Sequence[dict[str, Any]]) -> dict[str, Any]
     }
 
 
+def _run_interactive_moves(
+    model: BaseModel,
+    stacked: YupanaBoard,
+    serialization: str,
+    max_turns: int,
+) -> tuple[dict[str, Any], list[str], str, int, int, float, dict[str, Any]]:
+    """Run ``yupana_moves`` interactively: one move per model call, engine returns updated board."""
+    current = stacked
+    steps: list[dict[str, Any]] = []
+    raw_turns: list[str] = []
+    total_in = 0
+    total_out = 0
+    total_lat = 0.0
+    last_eff: dict[str, Any] = {}
+    last_finish = "stop"
+    error_type: str | None = None
+    first_error_step: int | None = None
+    first_illegal_step: int | None = None
+    extra_moves = 0
+    has_done = False
+    attempted_moves = 0
+    illegal_moves = 0
+
+    for turn in range(1, max_turns + 1):
+        turn_prompt = (
+            "You are simplifying a 5x4 Inca yupana board (Tawa Pukllay method) one move at a time.\n"
+            "Legal moves (r in {1,10,100,1000,10000}): iskay@r, kimsa@r, pisqa@r, "
+            "kikin-2@r, kikin-3@r, kikin-5@r, pichana-1-2@r, pichana-2-3@r.\n"
+            f"Current board (turn {turn}):\n"
+            f"{current.to_ascii(serialization=serialization)}\n\n"
+            "Reply with ONLY one next move as 'move@row', or 'DONE' if the board is canonical."
+        )
+        resp = model.generate(turn_prompt)
+        last_finish = resp.finish_reason
+        total_in += resp.input_tokens or 0
+        total_out += resp.output_tokens or 0
+        total_lat += resp.latency_s
+        if resp.effective_params:
+            last_eff = dict(resp.effective_params)
+        raw_turns.append(f"[turn {turn}] {resp.text}")
+
+        if resp.is_truncated:
+            error_type = "truncated"
+            first_error_step = None
+            break
+
+        parsed_moves, turn_done, _ = parse_moves_answer(resp.text)
+        if turn_done and not parsed_moves:
+            has_done = True
+            break
+        if not parsed_moves:
+            attempted_moves += 1
+            illegal_moves += 1
+            error_type = "unparseable"
+            first_error_step = turn
+            first_illegal_step = turn
+            steps.append(
+                {
+                    "n": turn,
+                    "move": resp.text.strip()[:40],
+                    "row": None,
+                    "legal": False,
+                    "board_after": [list(r) for r in current.grid],
+                    "changed_cells": [],
+                    "error": f"unparseable: no move found in {resp.text!r}",
+                }
+            )
+            break
+
+        move_str = parsed_moves[0]
+        if current.is_canonical():
+            extra_moves += 1
+            if turn_done:
+                has_done = True
+                break
+            continue
+
+        attempted_moves += 1
+        parsed_name = move_str
+        parsed_row: int | None = None
+        try:
+            parsed_name, parsed_row = parse_move_spec(move_str)
+            next_board, changed = apply_move(current, move_str)
+            steps.append(
+                {
+                    "n": turn,
+                    "move": parsed_name,
+                    "row": parsed_row,
+                    "legal": True,
+                    "board_after": [list(r) for r in next_board.grid],
+                    "changed_cells": changed,
+                    "error": None,
+                }
+            )
+            current = next_board
+            if current.is_canonical() and turn_done:
+                has_done = True
+                break
+        except YupanaOverflowError as exc:
+            illegal_moves += 1
+            error_type = "overflow"
+            first_error_step = turn
+            first_illegal_step = turn
+            steps.append(
+                {
+                    "n": turn,
+                    "move": parsed_name,
+                    "row": parsed_row,
+                    "legal": False,
+                    "board_after": [list(r) for r in current.grid],
+                    "changed_cells": [],
+                    "error": str(exc),
+                }
+            )
+            break
+        except ValueError as exc:
+            illegal_moves += 1
+            msg = str(exc)
+            error_type = (
+                "precondition_failed"
+                if msg.startswith("precondition_failed:")
+                else "unparseable"
+            )
+            first_error_step = turn
+            first_illegal_step = turn
+            steps.append(
+                {
+                    "n": turn,
+                    "move": parsed_name,
+                    "row": parsed_row,
+                    "legal": False,
+                    "board_after": [list(r) for r in current.grid],
+                    "changed_cells": [],
+                    "error": msg,
+                }
+            )
+            break
+
+    if error_type is not None:
+        solved = False
+    elif current.is_canonical():
+        solved = True
+    else:
+        solved = False
+        error_type = "stopped_early"
+        first_error_step = len(steps) + 1
+
+    validated = {
+        "solved": solved,
+        "clean_solved": solved and extra_moves == 0,
+        "error_type": error_type,
+        "first_error_step": first_error_step,
+        "first_illegal_step": first_illegal_step,
+        "extra_moves": extra_moves,
+        "missing_done": solved and not has_done,
+        "num_legal_steps": sum(1 for s in steps if s["legal"]),
+        "attempted_moves": attempted_moves,
+        "illegal_moves": illegal_moves,
+        "final_board": [list(r) for r in current.grid],
+        "steps": steps,
+    }
+    return validated, raw_turns, last_finish, total_in, total_out, total_lat, last_eff
+
+
 def evaluate_model_on_rows(
     model: BaseModel,
     rows: Sequence[dict[str, Any]],
     *,
     workers: int = 1,
+    with_states: bool = False,
+    interactive: bool = False,
+    max_turns: int | None = None,
 ) -> dict[str, Any]:
     """Run ``model`` over ``rows`` (optionally concurrently) and compute full stats."""
     if workers < 1:
@@ -577,8 +1024,119 @@ def evaluate_model_on_rows(
     def _eval_one(row: dict[str, Any]) -> tuple[dict[str, Any], str, int, int, dict[str, Any]]:
         task = row["task"]
         expected = row["answer"]
+
+        # Interactive mode for yupana_moves: engine feeds updated board after each move.
+        if task == "yupana_moves" and interactive:
+            ser = row.get("serialization", DEFAULT_SERIALIZATION)
+            stacked = stack_boards(decimal_to_yupana(a) for a in row["addends"])
+            target_board = decimal_to_yupana(expected)
+            _, ref_moves = simplify_with_trace(stacked)
+            ref_len = len(ref_moves)
+            bfs_len = shortest_solution_length(stacked)
+            eff_max_turns = max_turns if max_turns is not None else max(1, 3 * ref_len)
+            try:
+                (
+                    val,
+                    raw_turns,
+                    fin,
+                    in_tok,
+                    out_tok,
+                    lat,
+                    eff_params,
+                ) = _run_interactive_moves(model, stacked, ser, eff_max_turns)
+            except Exception as exc:
+                err_msg = str(exc)
+                low_err = err_msg.lower()
+                fin_err = (
+                    "content_filter"
+                    if ("safety" in low_err or "usage policy" in low_err or "flagged" in low_err)
+                    else "api_error"
+                )
+                rec_err: dict[str, Any] = {
+                    "id": row["id"],
+                    "pair_id": row.get("pair_id"),
+                    "task": task,
+                    "representation": row["representation"],
+                    "serialization": ser,
+                    "difficulty": row["difficulty"],
+                    "carries": row["carries"],
+                    "carries_bin": carries_bin(row["carries"]),
+                    "carry_columns": carry_column_positions(row["addends"]),
+                    "expected": expected,
+                    "predicted": None,
+                    "status": "api_error",
+                    "parse_mode": fin_err,
+                    "finish_reason": fin_err,
+                    "error": err_msg[:240],
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "latency_s": 0.0,
+                    "effective_params": {},
+                }
+                return rec_err, fin_err, 0, 0, {}
+
+            status = (
+                "truncated"
+                if val["error_type"] == "truncated"
+                else ("correct" if val["solved"] else "wrong")
+            )
+            final_grid = val["final_board"]
+            final_val = YupanaBoard(tuple(tuple(r) for r in final_grid)).to_int()  # type: ignore[arg-type]
+            prog, rows_canon = _compute_progress_metrics(stacked, final_grid, target_board)
+            ferr = val["first_error_step"]
+            norm_ferr = (
+                round(ferr / ref_len, 4) if (ferr is not None and ref_len > 0) else None
+            )
+            rec_i: dict[str, Any] = {
+                "id": row["id"],
+                "pair_id": row.get("pair_id"),
+                "task": task,
+                "representation": row["representation"],
+                "serialization": ser,
+                "difficulty": row["difficulty"],
+                "carries": row["carries"],
+                "carries_bin": carries_bin(row["carries"]),
+                "carry_columns": carry_column_positions(row["addends"]),
+                "expected": expected,
+                "predicted": final_val if val["solved"] else None,
+                "status": status,
+                "parse_mode": "interactive_moves",
+                "finish_reason": fin,
+                "raw_response": "\n".join(raw_turns),
+                "input_tokens": in_tok,
+                "output_tokens": out_tok,
+                "latency_s": round(lat, 4),
+                "effective_params": eff_params,
+                "parsed_board": final_grid,
+                "move_trace": val["steps"],
+                "first_error_step": ferr,
+                "normalized_first_error_step": norm_ferr,
+                "first_illegal_step": val["first_illegal_step"],
+                "move_error_type": val["error_type"],
+                "extra_moves": val["extra_moves"],
+                "missing_done": val["missing_done"],
+                "num_legal_steps": val["num_legal_steps"],
+                "attempted_moves": val["attempted_moves"],
+                "illegal_moves": val["illegal_moves"],
+                "reference_num_steps": ref_len,
+                "bfs_shortest_steps": bfs_len,
+                "steps_vs_reference": val["num_legal_steps"] - ref_len,
+                "steps_vs_bfs_shortest": val["num_legal_steps"] - bfs_len,
+                "progress": prog,
+                "rows_canonical_fraction": rows_canon,
+                "max_turns_allowed": eff_max_turns,
+            }
+            return rec_i, fin, in_tok, out_tok, eff_params
+
+        prompt_to_send = row["prompt"]
+        if task == "yupana_moves" and with_states:
+            prompt_to_send = (
+                prompt_to_send
+                + "\n\nAlso show the updated 5x4 ASCII board immediately after each move."
+            )
+
         try:
-            resp = model.generate(row["prompt"])
+            resp = model.generate(prompt_to_send)
         except Exception as exc:
             err_msg = str(exc)
             low_err = err_msg.lower()
@@ -612,10 +1170,134 @@ def evaluate_model_on_rows(
         predicted_val: int | None = None
         parsed_board_grid: list[list[int]] | None = None
         value_correct: bool | None = None
+        moves_extra: dict[str, Any] = {}
 
         if resp.is_truncated:
             status = "truncated"
             parse_mode = "truncated"
+            if task == "yupana_moves":
+                stacked = stack_boards(decimal_to_yupana(a) for a in row["addends"])
+                target_board = decimal_to_yupana(expected)
+                _, ref_moves = simplify_with_trace(stacked)
+                bfs_len = shortest_solution_length(stacked)
+                prog, rows_canon = _compute_progress_metrics(
+                    stacked, stacked.grid, target_board
+                )
+                moves_extra = {
+                    "move_trace": [],
+                    "first_error_step": None,
+                    "normalized_first_error_step": None,
+                    "first_illegal_step": None,
+                    "state_divergence_step": None,
+                    "move_error_type": "truncated",
+                    "extra_moves": 0,
+                    "missing_done": False,
+                    "num_legal_steps": 0,
+                    "attempted_moves": 0,
+                    "illegal_moves": 0,
+                    "reference_num_steps": len(ref_moves),
+                    "bfs_shortest_steps": bfs_len,
+                    "steps_vs_reference": None,
+                    "steps_vs_bfs_shortest": None,
+                    "progress": prog,
+                    "rows_canonical_fraction": rows_canon,
+                }
+        elif task == "yupana_moves":
+            ser = row.get("serialization", DEFAULT_SERIALIZATION)
+            stacked = stack_boards(decimal_to_yupana(a) for a in row["addends"])
+            target_board = decimal_to_yupana(expected)
+            _, ref_moves = simplify_with_trace(stacked)
+            ref_len = len(ref_moves)
+            bfs_len = shortest_solution_length(stacked)
+
+            claimed_boards: list[YupanaBoard | None] = []
+            if with_states:
+                items, has_done, parse_mode = parse_moves_with_states_answer(
+                    resp.text, serialization=ser
+                )
+                parsed_moves = [m for m, _ in items]
+                claimed_boards = [b for _, b in items]
+            else:
+                parsed_moves, has_done, parse_mode = parse_moves_answer(resp.text)
+
+            if parse_mode == "unparseable":
+                status = "wrong"
+                prog, rows_canon = _compute_progress_metrics(
+                    stacked, stacked.grid, target_board
+                )
+                moves_extra = {
+                    "move_trace": [],
+                    "first_error_step": 1,
+                    "normalized_first_error_step": (
+                        round(1 / ref_len, 4) if ref_len > 0 else None
+                    ),
+                    "first_illegal_step": 1,
+                    "state_divergence_step": None,
+                    "move_error_type": "unparseable",
+                    "extra_moves": 0,
+                    "missing_done": True,
+                    "num_legal_steps": 0,
+                    "attempted_moves": 0,
+                    "illegal_moves": 0,
+                    "reference_num_steps": ref_len,
+                    "bfs_shortest_steps": bfs_len,
+                    "steps_vs_reference": None,
+                    "steps_vs_bfs_shortest": None,
+                    "progress": prog,
+                    "rows_canonical_fraction": rows_canon,
+                }
+            else:
+                val = validate_trace(stacked, parsed_moves, has_done=has_done)
+                status = "correct" if val["solved"] else "wrong"
+                parsed_board_grid = val["final_board"]  # type: ignore[assignment]
+                if val["solved"]:
+                    predicted_val = expected
+
+                state_div_step: int | None = None
+                if with_states:
+                    for idx, step in enumerate(val["steps"]):
+                        if not step["legal"]:
+                            break
+                        if idx < len(claimed_boards) and claimed_boards[idx] is not None:
+                            true_grid = tuple(tuple(r) for r in step["board_after"])
+                            if claimed_boards[idx].grid != true_grid:  # type: ignore[union-attr]
+                                state_div_step = idx + 1
+                                break
+
+                first_illegal: int | None = None
+                if val["error_type"] in ("precondition_failed", "overflow", "unparseable"):
+                    first_illegal = val["first_error_step"]
+
+                ferr = val["first_error_step"]
+                norm_ferr = (
+                    round(ferr / ref_len, 4)
+                    if (ferr is not None and ref_len > 0)
+                    else None
+                )
+                prog, rows_canon = _compute_progress_metrics(
+                    stacked, val["final_board"], target_board
+                )
+                n_attempted = len(val["steps"])
+                n_illegal = sum(1 for s in val["steps"] if not s["legal"])
+                moves_extra = {
+                    "move_trace": val["steps"],
+                    "first_error_step": ferr,
+                    "normalized_first_error_step": norm_ferr,
+                    "first_illegal_step": first_illegal,
+                    "state_divergence_step": state_div_step,
+                    "move_error_type": val["error_type"],
+                    "extra_moves": val["extra_moves"],
+                    "missing_done": val["missing_done"],
+                    "num_legal_steps": val["num_legal_steps"],
+                    "attempted_moves": n_attempted,
+                    "illegal_moves": n_illegal,
+                    "reference_num_steps": ref_len,
+                    "bfs_shortest_steps": bfs_len,
+                    "steps_vs_reference": val["num_legal_steps"] - ref_len,
+                    "steps_vs_bfs_shortest": val["num_legal_steps"] - bfs_len,
+                    "progress": prog,
+                    "rows_canonical_fraction": rows_canon,
+                }
         elif task in ("yupana_simplify", "decimal_to_yupana"):
             ser = row.get("serialization", DEFAULT_SERIALIZATION)
             board, parse_mode = parse_yupana_answer(resp.text, serialization=ser)
@@ -660,6 +1342,8 @@ def evaluate_model_on_rows(
             rec["parsed_board"] = parsed_board_grid
         if value_correct is not None:
             rec["value_correct"] = value_correct
+        if moves_extra:
+            rec.update(moves_extra)
         return (
             rec,
             resp.finish_reason,
@@ -691,27 +1375,61 @@ def evaluate_model_on_rows(
 def build_dry_run_report(
     rows: Sequence[dict[str, Any]],
     configs: Sequence[ModelConfig],
+    *,
+    with_states: bool = False,
+    interactive: bool = False,
 ) -> dict[str, Any]:
     """Estimate call counts, token ranges, and USD cost ranges without any API call."""
-    # Character-based token heuristic: ~3.5 to 4.5 chars per token.
-    total_chars = sum(len(r["prompt"]) for r in rows)
-    est_in_low = max(1, int(total_chars / 4.5)) if rows else 0
-    est_in_high = max(1, int(total_chars / 3.2)) if rows else 0
+    ref_lens = [
+        len(r["reference_moves"]) if "reference_moves" in r else 8
+        for r in rows
+    ]
+    total_ref_moves = sum(ref_lens)
+    avg_ref_moves = (total_ref_moves / len(rows)) if rows else 0.0
+
+    if interactive:
+        # Each interactive turn sends a compact ~520-char prompt (no few-shot example).
+        # Ideal solved run = ref_len + 1 (DONE); worst-case cap = 3 * ref_len.
+        est_calls_low = total_ref_moves + len(rows) if rows else 0
+        est_calls_high = max(est_calls_low, 3 * total_ref_moves) if rows else 0
+        est_in_low = est_calls_low * 120
+        est_in_high = est_calls_high * 175
+    else:
+        # Character-based token heuristic: ~3.2 to 4.5 chars per token.
+        extra_chars = 80 if with_states else 0
+        total_chars = sum(len(r["prompt"]) + extra_chars for r in rows)
+        est_in_low = max(1, int(total_chars / 4.5)) if rows else 0
+        est_in_high = max(1, int(total_chars / 3.2)) if rows else 0
+        est_calls_low = len(rows)
+        est_calls_high = len(rows)
 
     models_report: list[dict[str, Any]] = []
-    grand_calls = 0
+    grand_calls_low = 0
+    grand_calls_high = 0
     grand_cost_low = 0.0
     grand_cost_high = 0.0
 
     for cfg in configs:
-        n_calls = len(rows)
-        grand_calls += n_calls
+        grand_calls_low += est_calls_low
+        grand_calls_high += est_calls_high
 
-        # Typical output tokens: short answer (~40-120 tok) up to min(350, max_tokens).
-        per_out_low = min(40, cfg.max_tokens)
-        per_out_high = min(350, cfg.max_tokens)
-        est_out_low = n_calls * per_out_low
-        est_out_high = n_calls * per_out_high
+        if interactive:
+            per_out_low = min(6, cfg.max_tokens)
+            per_out_high = min(25, cfg.max_tokens)
+            est_out_low = est_calls_low * per_out_low
+            est_out_high = est_calls_high * per_out_high
+        elif with_states:
+            # Each step writes a move + 5x4 ASCII board (~65-95 output tokens per step).
+            per_out_low = min(int(max(120, avg_ref_moves * 65)), cfg.max_tokens)
+            per_out_high = min(int(max(450, avg_ref_moves * 120)), cfg.max_tokens)
+            est_out_low = len(rows) * per_out_low
+            est_out_high = len(rows) * per_out_high
+        else:
+            # Typical output tokens: short answer (~40-120 tok) up to min(350, max_tokens).
+            per_out_low = min(40, cfg.max_tokens)
+            per_out_high = min(350, cfg.max_tokens)
+            est_out_low = len(rows) * per_out_low
+            est_out_high = len(rows) * per_out_high
 
         if cfg.provider == "mock":
             cost_low, cost_high = 0.0, 0.0
@@ -740,27 +1458,37 @@ def build_dry_run_report(
 
         grand_cost_low += cost_low
         grand_cost_high += cost_high
-        models_report.append(
-            {
-                "name": cfg.name,
-                "provider": cfg.provider,
-                "model_id": cfg.model_id,
-                "calls": n_calls,
-                "max_tokens": cfg.max_tokens,
-                "estimated_input_tokens": [est_in_low, est_in_high],
-                "estimated_output_tokens": [est_out_low, est_out_high],
-                "estimated_cost_usd": [round(cost_low, 4), round(cost_high, 4)],
-                "pricing_basis": pricing_note,
-            }
-        )
+        model_entry: dict[str, Any] = {
+            "name": cfg.name,
+            "provider": cfg.provider,
+            "model_id": cfg.model_id,
+            "calls": est_calls_low if not interactive else [est_calls_low, est_calls_high],
+            "max_tokens": cfg.max_tokens,
+            "estimated_input_tokens": [est_in_low, est_in_high],
+            "estimated_output_tokens": [est_out_low, est_out_high],
+            "estimated_cost_usd": [round(cost_low, 4), round(cost_high, 4)],
+            "pricing_basis": pricing_note,
+        }
+        models_report.append(model_entry)
 
-    return {
+    report: dict[str, Any] = {
         "dry_run": True,
         "dataset_rows_selected": len(rows),
-        "total_api_calls": grand_calls,
+        "mode": (
+            "interactive"
+            if interactive
+            else ("with_states" if with_states else "standard")
+        ),
+        "total_api_calls": (
+            grand_calls_low if not interactive else [grand_calls_low, grand_calls_high]
+        ),
         "total_estimated_cost_usd": [round(grand_cost_low, 4), round(grand_cost_high, 4)],
         "models": models_report,
     }
+    if interactive or with_states:
+        report["sum_reference_moves"] = total_ref_moves
+        report["avg_reference_moves"] = round(avg_ref_moves, 2)
+    return report
 
 
 def run_evaluation(
@@ -772,18 +1500,33 @@ def run_evaluation(
     dry_run: bool = False,
     workers: int = 1,
     repeats: int = 1,
+    tasks_filter: Sequence[str] | None = None,
+    with_states: bool = False,
+    interactive: bool = False,
+    max_turns: int | None = None,
 ) -> dict[str, Any]:
     """Load dataset, apply ``--limit``, and run either dry-run or full evaluation."""
     if repeats < 1:
         raise ValueError(f"repeats must be >= 1, got {repeats}")
+    if interactive and limit is None:
+        raise ValueError("--interactive mode requires --limit to bound API calls")
 
-    rows = apply_limit(load_jsonl(dataset_path), limit)
+    rows = load_jsonl(dataset_path)
+    if tasks_filter:
+        allowed_tasks = set(tasks_filter)
+        rows = [r for r in rows if r["task"] in allowed_tasks]
+    rows = apply_limit(rows, limit)
 
     if dry_run:
-        report = build_dry_run_report(rows, configs)
+        report = build_dry_run_report(
+            rows, configs, with_states=with_states, interactive=interactive
+        )
         if repeats > 1:
             report["repeats"] = repeats
-            report["total_api_calls"] *= repeats
+            if isinstance(report["total_api_calls"], list):
+                report["total_api_calls"] = [c * repeats for c in report["total_api_calls"]]
+            else:
+                report["total_api_calls"] *= repeats
             report["total_estimated_cost_usd"] = [
                 round(c * repeats, 4) for c in report["total_estimated_cost_usd"]
             ]
@@ -796,7 +1539,16 @@ def run_evaluation(
     for cfg in configs:
         if repeats == 1:
             model = build_model(cfg)
-            models_results.append(evaluate_model_on_rows(model, rows, workers=workers))
+            models_results.append(
+                evaluate_model_on_rows(
+                    model,
+                    rows,
+                    workers=workers,
+                    with_states=with_states,
+                    interactive=interactive,
+                    max_turns=max_turns,
+                )
+            )
         else:
             repeat_runs: list[dict[str, Any]] = []
             for r_idx in range(repeats):
@@ -806,7 +1558,14 @@ def run_evaluation(
 
                     run_cfg = replace(cfg, mock_seed=cfg.mock_seed + r_idx)
                 repeat_runs.append(
-                    evaluate_model_on_rows(build_model(run_cfg), rows, workers=workers)
+                    evaluate_model_on_rows(
+                        build_model(run_cfg),
+                        rows,
+                        workers=workers,
+                        with_states=with_states,
+                        interactive=interactive,
+                        max_turns=max_turns,
+                    )
                 )
             primary = repeat_runs[0]
             ov_vals = [
@@ -1026,6 +1785,28 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Number of repeated passes per model to estimate run-to-run variance (default: 1).",
     )
     parser.add_argument(
+        "--task",
+        action="append",
+        default=None,
+        help="Filter to specific task(s), e.g. --task yupana_moves (repeatable).",
+    )
+    parser.add_argument(
+        "--with-states",
+        action="store_true",
+        help="For yupana_moves, ask the model to also output the board state after each move.",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="For yupana_moves, run turn-by-turn with the engine returning the board after each move (requires --limit).",
+    )
+    parser.add_argument(
+        "--max-turns",
+        type=int,
+        default=None,
+        help="Optional override for maximum turns per example in --interactive mode (default: 3x reference length).",
+    )
+    parser.add_argument(
         "--private-dataset",
         type=Path,
         default=None,
@@ -1061,6 +1842,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         dry_run=args.dry_run,
         workers=args.workers,
         repeats=args.repeats,
+        tasks_filter=args.task,
+        with_states=args.with_states,
+        interactive=args.interactive,
+        max_turns=args.max_turns,
     )
 
     if args.dry_run:
