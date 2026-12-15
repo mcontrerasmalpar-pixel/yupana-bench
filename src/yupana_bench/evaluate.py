@@ -870,11 +870,20 @@ def _run_interactive_moves(
     for turn in range(1, max_turns + 1):
         turn_prompt = (
             "You are simplifying a 5x4 Inca yupana board (Tawa Pukllay method) one move at a time.\n"
-            "Legal moves (r in {1,10,100,1000,10000}): iskay@r, kimsa@r, pisqa@r, "
-            "kikin-2@r, kikin-3@r, kikin-5@r, pichana-1-2@r, pichana-2-3@r.\n"
+            "Rows represent powers of 10 (10000, 1000, 100, 10, 1) and columns represent weights (5, 3, 2, 1).\n"
+            "Goal: reduce the board to its unique canonical form (fewest seeds per row, max 1 seed per cell).\n\n"
+            "Legal Tawa Pukllay moves (apply to target row r in {1, 10, 100, 1000, 10000}):\n"
+            "- iskay@r       : requires >=2 in C2 -> C2-2, C3+1, C1+1\n"
+            "- kimsa@r       : requires >=2 in C3 -> C3-2, C5+1, C1+1\n"
+            "- pisqa@r       : requires >=2 in C5 -> C5-2, C1+1 in row 10*r (illegal at row 10000)\n"
+            "- kikin-2@r     : requires >=2 in C1 -> C1-2, C2+1\n"
+            "- kikin-3@r     : requires >=3 in C1 -> C1-3, C3+1\n"
+            "- kikin-5@r     : requires >=5 in C1 -> C1-5, C5+1\n"
+            "- pichana-1-2@r : requires >=1 in C1 and C2 -> C1-1, C2-1, C3+1\n"
+            "- pichana-2-3@r : requires >=1 in C2 and C3 -> C2-1, C3-1, C5+1\n\n"
             f"Current board (turn {turn}):\n"
             f"{current.to_ascii(serialization=serialization)}\n\n"
-            "Reply with ONLY one next move as 'move@row', or 'DONE' if the board is canonical."
+            "Reply with ONLY one next move as 'move@row', or 'DONE' if the board is already canonical."
         )
         resp = model.generate(turn_prompt)
         last_finish = resp.finish_reason
@@ -1132,7 +1141,20 @@ def evaluate_model_on_rows(
         if task == "yupana_moves" and with_states:
             prompt_to_send = (
                 prompt_to_send
-                + "\n\nAlso show the updated 5x4 ASCII board immediately after each move."
+                + "\n\nIMPORTANT: Inside your final Answer: block, write the complete updated 5x4 ASCII board "
+                "(all 5 rows: 10000, 1000, 100, 10, 1) immediately after EACH move, like:\n"
+                "Answer:\n"
+                "1. <move>@<row>\n"
+                "Row   |  5 |  3 |  2 |  1\n"
+                "------+----+----+----+----\n"
+                "10000 |  0 |  0 |  0 |  0\n"
+                " 1000 |  0 |  0 |  0 |  0\n"
+                "  100 |  0 |  0 |  0 |  0\n"
+                "   10 |  0 |  0 |  0 |  0\n"
+                "    1 |  0 |  0 |  0 |  0\n"
+                "2. <move>@<row>\n"
+                "...\n"
+                "DONE"
             )
 
         try:
