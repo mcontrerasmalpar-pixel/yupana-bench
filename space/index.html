@@ -1132,6 +1132,11 @@
 
           const statusLine = el("div", { class: "step-status", "aria-live": "polite", style: "font-size:0.86rem;margin-bottom:0;" });
           const errBanner = el("div", { class: "error-box", style: "display:none;padding:0.45rem 0.65rem;font-size:0.82rem;" });
+          const truncNotice = e.status === "truncated"
+            ? el("div", { class: "state-notice", style: "padding:0.45rem 0.65rem;font-size:0.8rem;" },
+                "Hit max_tokens before finishing the move list (not an illegal move; tracked separately from rule errors — raising max_tokens 4096→8192 lifted gpt-oss-120b from 37.7% to 56.0% and gemini-3.6-flash from 60.0% to 95.3%)."
+              )
+            : null;
           const svgSlot = el("div", { class: "svg-wrap" });
 
           const pCtrls = el("div", { class: "player-controls", style: "margin-bottom:0;" });
@@ -1224,7 +1229,8 @@
             state.modelTimers.push(localTimer);
           });
 
-          card.append(statusLine, errBanner, svgSlot, pCtrls, stepList, foot, renderRawDetails(e));
+          if (truncNotice) card.append(statusLine, errBanner, truncNotice, svgSlot, pCtrls, stepList, foot, renderRawDetails(e));
+          else card.append(statusLine, errBanner, svgSlot, pCtrls, stepList, foot, renderRawDetails(e));
           renderModelStep(modelTrace.length - 1);
           allGrid.appendChild(card);
         });
