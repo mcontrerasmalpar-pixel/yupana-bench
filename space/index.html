@@ -770,10 +770,34 @@
       return el("span", { class: `badge badge-${status || "unknown"}` }, `${m.icon} ${m.label}`);
     }
 
+    const MOVE_PRECOND_COLS = {
+      "iskay": [2],
+      "kimsa": [3],
+      "pisqa": [5],
+      "kikin-2": [1],
+      "kikin-3": [1],
+      "kikin-5": [1],
+      "pichana-1-2": [1, 2],
+      "pichana-2-3": [2, 3],
+    };
+
+    function getIllegalErrorCells(st) {
+      if (!st || st.legal !== false || !st.row) return [];
+      const cols = MOVE_PRECOND_COLS[String(st.move || "").toLowerCase()] || [5, 3, 2, 1];
+      return cols.map((col) => ({ row: st.row, col }));
+    }
+
     function renderBoardSVG(grid, opts = {}) {
-      const { refGrid = null, activeRow = null, changedCells = null, title = "Yupana board" } = opts;
-      const changedSet = new Set(
-        (changedCells || []).map((c) => `${c.row}:${c.col}`)
+      const { refGrid = null, activeRow = null, changedCells = null, errorCells = null, title = "Yupana board" } = opts;
+      const changedMap = new Map();
+      (changedCells || []).forEach((c) => {
+        const delta = (c.delta !== undefined)
+          ? c.delta
+          : ((c.after !== undefined && c.before !== undefined) ? (c.after - c.before) : null);
+        changedMap.set(`${c.row}:${c.col}`, delta);
+      });
+      const errorSet = new Set(
+        (errorCells || []).map((c) => `${c.row}:${c.col}`)
       );
       const labelW = 56, headerH = 26, cellW = 56, cellH = 46, pad = 6;
       const totalW = labelW + cellW * 4 + pad * 2;
@@ -829,14 +853,18 @@
           const baseFill = isActiveRow
             ? "var(--board-active-row)"
             : ((rIdx + cIdx) % 2 === 0 ? "var(--board-cell)" : "var(--board-cell-alt)");
-          const isChanged = changedSet.has(`${rowVal}:${colVal}`);
+          const cellKey = `${rowVal}:${colVal}`;
+          const isChanged = changedMap.has(cellKey);
+          const changeDelta = changedMap.get(cellKey);
+          const isErrCell = errorSet.has(cellKey);
+          const redHighlight = isErrCell || differs;
 
           g.appendChild(svgEl("rect", {
             x: x + 1, y: y + 1, width: cellW - 2, height: cellH - 2, rx: 4,
-            fill: differs ? "var(--board-diff-fill)" : (isChanged ? "var(--accent-soft)" : baseFill),
-            stroke: differs ? "var(--board-diff-stroke)" : (isChanged ? "var(--accent)" : "var(--board-grid)"),
-            "stroke-width": differs ? 2.2 : (isChanged ? 2.2 : 1),
-            "stroke-dasharray": differs ? "4 2" : null,
+            fill: redHighlight ? "var(--board-diff-fill)" : (isChanged ? "var(--accent-soft)" : baseFill),
+            stroke: redHighlight ? "var(--board-diff-stroke)" : (isChanged ? "var(--accent)" : "var(--board-grid)"),
+            "stroke-width": redHighlight ? 2.5 : (isChanged ? 2.2 : 1),
+            "stroke-dasharray": redHighlight ? "4 2" : null,
           }));
 
           // Engraved reference dots
@@ -878,8 +906,17 @@
             }, `×${cnt}`));
           }
 
-          // Accessible diff icon (+ / - / ≠)
-          if (differs) {
+          // Accessible icon: illegal move precondition (✗), diff (+ / - / ≠), or legal move delta (+1 / -2)
+          if (isErrCell) {
+            g.appendChild(svgEl("rect", {
+              x: x + 3, y: y + 3, width: 15, height: 14, rx: 3,
+              fill: "var(--board-diff-stroke)",
+            }));
+            g.appendChild(svgEl("text", {
+              x: x + 10.5, y: y + 13.5, "text-anchor": "middle",
+              fill: "#ffffff", "font-size": 11, "font-weight": 800,
+            }, "✗"));
+          } else if (differs) {
             const sym = cnt > refCnt ? "+" : (cnt < refCnt ? "−" : "≠");
             g.appendChild(svgEl("rect", {
               x: x + 3, y: y + 3, width: 13, height: 13, rx: 3,
@@ -889,6 +926,16 @@
               x: x + 9.5, y: y + 13, "text-anchor": "middle",
               fill: "#ffffff", "font-size": 11, "font-weight": 800,
             }, sym));
+          } else if (isChanged && changeDelta !== null && changeDelta !== 0) {
+            const lbl = changeDelta > 0 ? `+${changeDelta}` : `${changeDelta}`;
+            g.appendChild(svgEl("rect", {
+              x: x + 3, y: y + 3, width: 19, height: 13, rx: 3,
+              fill: "var(--accent)",
+            }));
+            g.appendChild(svgEl("text", {
+              x: x + 12.5, y: y + 12.5, "text-anchor": "middle",
+              fill: "#ffffff", "font-size": 9.5, "font-weight": 800,
+            }, lbl));
           }
 
           svg.appendChild(g);
@@ -1167,10 +1214,13 @@
             const st = modelTrace[curIdx];
             const board = st.board_after || st.board || item.stacked_board;
             svgSlot.textContent = "";
+            const isIllegalStep = st.legal === false;
+            const showFinalDiff = !isIllegalStep && curIdx === modelTrace.length - 1;
             svgSlot.appendChild(renderBoardSVG(board, {
               activeRow: st.row ?? null,
               changedCells: st.changed_cells || [],
-              refGrid: curIdx === modelTrace.length - 1 ? item.answer_board : null,
+              errorCells: isIllegalStep ? getIllegalErrorCells(st) : [],
+              refGrid: showFinalDiff ? item.answer_board : null,
               title: `${mInfo.model_id} step ${curIdx}`,
             }));
             const rowTxt = st.row ? `@${st.row}` : "";
