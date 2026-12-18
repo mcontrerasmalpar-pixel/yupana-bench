@@ -724,7 +724,7 @@
       modelTraceStep: 0,
       selectedMovesModel: null,
       playTimer: null,
-      modelPlayTimer: null,
+      modelTimers: [],
     };
 
     function fmtAccCi(s) {
@@ -974,9 +974,9 @@
         clearInterval(state.playTimer);
         state.playTimer = null;
       }
-      if (state.modelPlayTimer !== null) {
-        clearInterval(state.modelPlayTimer);
-        state.modelPlayTimer = null;
+      if (state.modelTimers && state.modelTimers.length) {
+        state.modelTimers.forEach((t) => clearInterval(t));
+        state.modelTimers = [];
       }
     }
 
@@ -1005,107 +1005,172 @@
       stage.appendChild(ph);
 
       if (task === "yupana_moves") {
-        // Side-by-side step player: Reference Trace + Selected Model Trace, plus all 5 model cards.
+        // 1. Reference Trace alone at the top in a clean full-width horizontal trace-box
         const availableModels = modelsList.filter((m) => item.models?.[m.model_id]?.yupana_moves);
-        if (!state.selectedMovesModel || !availableModels.some((m) => m.model_id === state.selectedMovesModel)) {
-          state.selectedMovesModel = availableModels[0]?.model_id || null;
-        }
-
-        // Model picker bar for the live trace player
-        const pickerBar = el("div", { class: "nav-bar", style: "margin-bottom:0.75rem;" });
-        pickerBar.appendChild(el("label", { for: "moves-model-sel" }, "Replay model trace:"));
-        const mSel = el("select", { id: "moves-model-sel" });
-        availableModels.forEach((m) => {
-          const e = item.models[m.model_id].yupana_moves;
-          const tag = e.solved ? "✓ solved" : `✗ ${e.error_type || e.status}`;
-          const opt = el("option", { value: m.model_id }, `${m.model_id} (${tag}, ${e.num_legal_steps ?? 0} legal steps)`);
-          if (m.model_id === state.selectedMovesModel) opt.selected = true;
-          mSel.appendChild(opt);
-        });
-        mSel.addEventListener("change", (ev) => {
-          state.selectedMovesModel = ev.target.value;
-          renderReplayStage();
-        });
-        pickerBar.appendChild(mSel);
-        if (item.bfs_shortest_steps !== undefined) {
-          pickerBar.appendChild(el("span", { class: "pill" }, `BFS shortest: ${item.bfs_shortest_steps} moves`));
-        }
-        stage.appendChild(pickerBar);
-
-        const selEntry = state.selectedMovesModel ? item.models?.[state.selectedMovesModel]?.yupana_moves : null;
         const refTrace = item.reference_trace || [];
-        const modelStepsRaw = selEntry?.trace || [];
-        const modelTrace = [
-          {
-            n: 0,
-            move: "start",
-            row: null,
-            legal: true,
-            board_after: item.stacked_board,
-            changed_cells: [],
-            error: null,
-          },
-          ...modelStepsRaw,
-        ];
+        state.traceStep = 0;
 
-        const dualGrid = el("div", { class: "board-grid" });
+        const refBox = el("section", { class: "trace-box", "aria-label": "Reference trace player" });
+        const refHead = el("div", { class: "card-head", style: "margin-bottom:0.65rem;" });
+        const refTw = el("div");
+        refTw.appendChild(el("h3", { class: "card-title" }, "Reference Trace"));
+        refTw.appendChild(el("div", { class: "card-sub" },
+          `${Math.max(0, refTrace.length - 1)} moves (BFS shortest: ${item.bfs_shortest_steps ?? "?"}) — one valid path, not unique`
+        ));
+        refHead.append(refTw, el("span", { class: "badge badge-correct" }, "★ reference"));
+        refBox.appendChild(refHead);
 
-        // Helper to build an interactive trace player card
-        function buildTracePlayerCard({ heading, subtitle, badge, traceArr, isModel }) {
-          const box = el("section", { class: "card", "aria-label": heading });
+        const tLayout = el("div", { class: "trace-layout" });
+        const refSvgSlot = el("div", { class: "svg-wrap" });
+        const refRight = el("div");
+        const refStepTitle = el("div", { class: "step-status", "aria-live": "polite" });
+
+        const refCtrls = el("div", { class: "player-controls" });
+        const rStart = el("button", { class: "btn", type: "button" }, "⏮ Start");
+        const rBack = el("button", { class: "btn", type: "button" }, "◀ Step");
+        const rPlay = el("button", { class: "btn btn-primary", type: "button" }, "▶ Play");
+        const rFwd = el("button", { class: "btn", type: "button" }, "Step ▶");
+        const rEnd = el("button", { class: "btn", type: "button" }, "⏭ Final");
+        refCtrls.append(rStart, rBack, rPlay, rFwd, rEnd);
+
+        const refStepList = el("ol", { class: "trace-list", "aria-label": "Reference moves" });
+
+        function updateRefTrace(idx) {
+          state.traceStep = Math.max(0, Math.min(refTrace.length - 1, idx));
+          const st = refTrace[state.traceStep];
+          const board = st.board_after || st.board || item.stacked_board;
+          refSvgSlot.textContent = "";
+          refSvgSlot.appendChild(renderBoardSVG(board, {
+            activeRow: st.row ?? null,
+            changedCells: st.changed_cells || [],
+            title: `Reference step ${state.traceStep}: ${st.move}`,
+          }));
+          const rowInfo = st.row ? `@${st.row}` : "";
+          const desc = st.description ? `: ${st.description}` : "";
+          refStepTitle.textContent = `Step ${state.traceStep} / ${Math.max(0, refTrace.length - 1)} — ${st.move}${rowInfo}${desc}`;
+          rStart.disabled = state.traceStep === 0;
+          rBack.disabled = state.traceStep === 0;
+          rFwd.disabled = state.traceStep === refTrace.length - 1;
+          rEnd.disabled = state.traceStep === refTrace.length - 1;
+          refStepList.querySelectorAll("button").forEach((btn, i) => {
+            if (i === state.traceStep) btn.setAttribute("aria-current", "step");
+            else btn.removeAttribute("aria-current");
+          });
+        }
+
+        function stopRefPlay() {
+          if (state.playTimer !== null) {
+            clearInterval(state.playTimer);
+            state.playTimer = null;
+          }
+          rPlay.textContent = "▶ Play";
+        }
+
+        refTrace.forEach((st, i) => {
+          const li = el("li");
+          const rowTxt = st.row ? `@${st.row}` : "";
+          const lbl = i === 0 ? "0. start (stacked board)" : `${i}. ✓ ${st.move}${rowTxt}`;
+          const btn = el("button", { type: "button" }, lbl);
+          btn.addEventListener("click", () => { stopRefPlay(); updateRefTrace(i); });
+          li.appendChild(btn);
+          refStepList.appendChild(li);
+        });
+
+        rStart.addEventListener("click", () => { stopRefPlay(); updateRefTrace(0); });
+        rBack.addEventListener("click", () => { stopRefPlay(); updateRefTrace(state.traceStep - 1); });
+        rFwd.addEventListener("click", () => { stopRefPlay(); updateRefTrace(state.traceStep + 1); });
+        rEnd.addEventListener("click", () => { stopRefPlay(); updateRefTrace(refTrace.length - 1); });
+        rPlay.addEventListener("click", () => {
+          if (state.playTimer !== null) { stopRefPlay(); return; }
+          if (state.traceStep >= refTrace.length - 1) updateRefTrace(0);
+          rPlay.textContent = "⏸ Pause";
+          state.playTimer = setInterval(() => {
+            if (state.traceStep >= refTrace.length - 1) stopRefPlay();
+            else updateRefTrace(state.traceStep + 1);
+          }, 900);
+        });
+
+        refRight.append(refStepTitle, refCtrls, refStepList);
+        tLayout.append(refSvgSlot, refRight);
+        refBox.appendChild(tLayout);
+        stage.appendChild(refBox);
+        if (refTrace.length) updateRefTrace(refTrace.length - 1);
+
+        // 2. All models neatly below in a balanced grid, each with its own step player
+        const allGrid = el("div", { class: "board-grid" });
+        availableModels.forEach((mInfo) => {
+          const e = item.models[mInfo.model_id].yupana_moves;
+          const modelTrace = [
+            {
+              n: 0,
+              move: "start",
+              row: null,
+              legal: true,
+              board_after: item.stacked_board,
+              changed_cells: [],
+              error: null,
+            },
+            ...(e.trace || []),
+          ];
+          const progTxt = e.progress !== null && e.progress !== undefined
+            ? `${(e.progress * 100).toFixed(0)}%`
+            : "N/A";
+          const badgeStatus = e.solved ? "correct" : (e.status === "truncated" ? "truncated" : "wrong_value");
+
+          const card = el("article", { class: "card", "aria-label": mInfo.model_id });
           const head = el("div", { class: "card-head" });
           const tw = el("div");
-          tw.appendChild(el("h3", { class: "card-title" }, heading));
-          if (subtitle) tw.appendChild(el("div", { class: "card-sub" }, subtitle));
-          head.appendChild(tw);
-          if (badge) head.appendChild(badge);
-          box.appendChild(head);
+          tw.appendChild(el("h3", { class: "card-title" }, mInfo.model_id));
+          tw.appendChild(el("div", { class: "card-sub" },
+            `${e.num_legal_steps ?? 0} legal steps | progress ${progTxt} | ${fmtInt(e.tokens?.total ?? 0)} tok`
+          ));
+          head.append(
+            tw,
+            el("span", { class: `badge badge-${badgeStatus}` }, e.solved ? "✓ solved" : `✗ ${e.error_type || e.status}`)
+          );
+          card.appendChild(head);
 
-          const statusLine = el("div", { class: "step-status", "aria-live": "polite", style: "font-size:0.88rem;" });
-          const errBanner = el("div", { class: "error-box", style: "display:none;padding:0.5rem 0.7rem;font-size:0.83rem;" });
+          const statusLine = el("div", { class: "step-status", "aria-live": "polite", style: "font-size:0.86rem;margin-bottom:0;" });
+          const errBanner = el("div", { class: "error-box", style: "display:none;padding:0.45rem 0.65rem;font-size:0.82rem;" });
           const svgSlot = el("div", { class: "svg-wrap" });
 
-          const pCtrls = el("div", { class: "player-controls" });
-          const bStart = el("button", { class: "btn", type: "button" }, "⏮");
-          const bBack = el("button", { class: "btn", type: "button" }, "◀");
+          const pCtrls = el("div", { class: "player-controls", style: "margin-bottom:0;" });
+          const bStart = el("button", { class: "btn", type: "button", title: "First step" }, "⏮");
+          const bBack = el("button", { class: "btn", type: "button", title: "Previous step" }, "◀");
           const bPlay = el("button", { class: "btn btn-primary", type: "button" }, "▶ Play");
-          const bFwd = el("button", { class: "btn", type: "button" }, "▶");
-          const bEnd = el("button", { class: "btn", type: "button" }, "⏭");
+          const bFwd = el("button", { class: "btn", type: "button", title: "Next step" }, "▶");
+          const bEnd = el("button", { class: "btn", type: "button", title: "Final step" }, "⏭");
           pCtrls.append(bStart, bBack, bPlay, bFwd, bEnd);
 
-          const stepList = el("ol", { class: "trace-list" });
-          let curIdx = 0;
+          const stepList = el("ol", { class: "trace-list", style: "max-height:150px;" });
+          const foot = el("div", { class: "board-footer" });
 
-          function setTimer(t) {
-            if (isModel) state.modelPlayTimer = t;
-            else state.playTimer = t;
-          }
-          function getTimer() {
-            return isModel ? state.modelPlayTimer : state.playTimer;
-          }
+          let curIdx = 0;
+          let localTimer = null;
+
           function stopLocal() {
-            const t = getTimer();
-            if (t !== null) {
-              clearInterval(t);
-              setTimer(null);
+            if (localTimer !== null) {
+              clearInterval(localTimer);
+              state.modelTimers = state.modelTimers.filter((t) => t !== localTimer);
+              localTimer = null;
             }
             bPlay.textContent = "▶ Play";
           }
 
-          function renderStep(idx) {
-            curIdx = Math.max(0, Math.min(traceArr.length - 1, idx));
-            const st = traceArr[curIdx];
+          function renderModelStep(idx) {
+            curIdx = Math.max(0, Math.min(modelTrace.length - 1, idx));
+            const st = modelTrace[curIdx];
             const board = st.board_after || st.board || item.stacked_board;
             svgSlot.textContent = "";
             svgSlot.appendChild(renderBoardSVG(board, {
               activeRow: st.row ?? null,
               changedCells: st.changed_cells || [],
-              refGrid: curIdx === traceArr.length - 1 ? item.answer_board : null,
-              title: `${heading} step ${curIdx}`,
+              refGrid: curIdx === modelTrace.length - 1 ? item.answer_board : null,
+              title: `${mInfo.model_id} step ${curIdx}`,
             }));
             const rowTxt = st.row ? `@${st.row}` : "";
             const stepLabel = curIdx === 0 ? "Start (stacked board)" : `${curIdx}. ${st.move}${rowTxt}`;
-            statusLine.textContent = `Step ${curIdx} / ${traceArr.length - 1} — ${stepLabel}`;
+            statusLine.textContent = `Step ${curIdx} / ${modelTrace.length - 1} — ${stepLabel}`;
             if (st.legal === false && st.error) {
               errBanner.style.display = "block";
               errBanner.textContent = `✗ ILLEGAL MOVE at step ${curIdx}: ${st.error}`;
@@ -1114,94 +1179,54 @@
             }
             bStart.disabled = curIdx === 0;
             bBack.disabled = curIdx === 0;
-            bFwd.disabled = curIdx === traceArr.length - 1;
-            bEnd.disabled = curIdx === traceArr.length - 1;
+            bFwd.disabled = curIdx === modelTrace.length - 1;
+            bEnd.disabled = curIdx === modelTrace.length - 1;
             stepList.querySelectorAll("button").forEach((btn, i) => {
               if (i === curIdx) btn.setAttribute("aria-current", "step");
               else btn.removeAttribute("aria-current");
             });
+
+            const val = boardValue(board);
+            const diff = val - item.answer;
+            foot.textContent = "";
+            foot.appendChild(el("span", {}, `Value: ${fmtInt(val)}`));
+            foot.appendChild(el(
+              "span",
+              { class: diff === 0 ? "delta-ok" : "delta-err" },
+              diff === 0 ? "Δ = 0 (exact)" : `Δ = ${diff > 0 ? "+" : ""}${fmtInt(diff)}`
+            ));
           }
 
-          traceArr.forEach((st, i) => {
+          modelTrace.forEach((st, i) => {
             const li = el("li");
             const rTxt = st.row ? `@${st.row}` : "";
             const mark = i === 0 ? "•" : (st.legal === false ? "✗" : "✓");
             const lbl = i === 0 ? "0. start (stacked board)" : `${i}. ${mark} ${st.move}${rTxt}`;
             const btn = el("button", { type: "button" }, lbl);
             if (st.legal === false) btn.style.color = "var(--err-text)";
-            btn.addEventListener("click", () => { stopLocal(); renderStep(i); });
+            btn.addEventListener("click", () => { stopLocal(); renderModelStep(i); });
             li.appendChild(btn);
             stepList.appendChild(li);
           });
 
-          bStart.addEventListener("click", () => { stopLocal(); renderStep(0); });
-          bBack.addEventListener("click", () => { stopLocal(); renderStep(curIdx - 1); });
-          bFwd.addEventListener("click", () => { stopLocal(); renderStep(curIdx + 1); });
-          bEnd.addEventListener("click", () => { stopLocal(); renderStep(traceArr.length - 1); });
+          bStart.addEventListener("click", () => { stopLocal(); renderModelStep(0); });
+          bBack.addEventListener("click", () => { stopLocal(); renderModelStep(curIdx - 1); });
+          bFwd.addEventListener("click", () => { stopLocal(); renderModelStep(curIdx + 1); });
+          bEnd.addEventListener("click", () => { stopLocal(); renderModelStep(modelTrace.length - 1); });
           bPlay.addEventListener("click", () => {
-            if (getTimer() !== null) { stopLocal(); return; }
-            if (curIdx >= traceArr.length - 1) renderStep(0);
+            if (localTimer !== null) { stopLocal(); return; }
+            if (curIdx >= modelTrace.length - 1) renderModelStep(0);
             bPlay.textContent = "⏸ Pause";
-            setTimer(setInterval(() => {
-              if (curIdx >= traceArr.length - 1) stopLocal();
-              else renderStep(curIdx + 1);
-            }, 900));
+            localTimer = setInterval(() => {
+              if (curIdx >= modelTrace.length - 1) stopLocal();
+              else renderModelStep(curIdx + 1);
+            }, 900);
+            state.modelTimers.push(localTimer);
           });
 
-          box.append(statusLine, errBanner, svgSlot, pCtrls, stepList);
-          renderStep(traceArr.length - 1);
-          return box;
-        }
-
-        dualGrid.appendChild(buildTracePlayerCard({
-          heading: "Reference Trace",
-          subtitle: `${refTrace.length - 1} moves (BFS shortest: ${item.bfs_shortest_steps ?? "?"}) — one valid path, not unique`,
-          badge: el("span", { class: "badge badge-correct" }, "★ reference"),
-          traceArr: refTrace,
-          isModel: false,
-        }));
-
-        if (selEntry) {
-          const progPct = selEntry.progress !== null && selEntry.progress !== undefined
-            ? `${(selEntry.progress * 100).toFixed(0)}% L1 progress`
-            : "";
-          const badgeStatus = selEntry.solved ? "correct" : (selEntry.status === "truncated" ? "truncated" : "wrong_value");
-          const mCard = buildTracePlayerCard({
-            heading: `Model: ${state.selectedMovesModel}`,
-            subtitle: `${selEntry.num_legal_steps ?? 0} legal moves | ${selEntry.error_type || "solved"} | ${progPct} | ${fmtInt(selEntry.tokens?.total ?? 0)} tok`,
-            badge: el("span", { class: `badge badge-${badgeStatus}` }, selEntry.solved ? "✓ solved" : `✗ ${selEntry.error_type || selEntry.status}`),
-            traceArr: modelTrace,
-            isModel: true,
-          });
-          mCard.appendChild(renderRawDetails(selEntry));
-          dualGrid.appendChild(mCard);
-        }
-        stage.appendChild(dualGrid);
-
-        // All 5 models final-board overview
-        const allGrid = el("div", { class: "board-grid" });
-        availableModels.forEach((mInfo) => {
-          const e = item.models[mInfo.model_id].yupana_moves;
-          const finalGrid = e.parsed_board || item.stacked_board;
-          const progTxt = e.progress !== null && e.progress !== undefined ? `${(e.progress * 100).toFixed(0)}%` : "N/A";
-          const wrapExtra = el("div", { style: "display:flex;flex-direction:column;gap:0.45rem;" });
-          const replayBtn = el("button", { class: "btn btn-primary", type: "button" }, "▶ Load in step player above");
-          replayBtn.addEventListener("click", () => {
-            state.selectedMovesModel = mInfo.model_id;
-            renderReplayStage();
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          });
-          wrapExtra.append(replayBtn, renderRawDetails(e));
-          allGrid.appendChild(renderBoardCard({
-            title: mInfo.model_id,
-            subtitle: `${e.num_legal_steps ?? 0} legal steps | progress ${progTxt} | ${fmtInt(e.tokens?.total ?? 0)} tok`,
-            badge: el("span", { class: `badge badge-${e.solved ? "correct" : (e.status === "truncated" ? "truncated" : "wrong_value")}` },
-              e.solved ? "✓ solved" : `✗ ${e.error_type || e.status}`),
-            grid: finalGrid,
-            refGrid: item.answer_board,
-            targetVal: item.answer,
-            extraEl: wrapExtra,
-          }));
+          card.append(statusLine, errBanner, svgSlot, pCtrls, stepList, foot, renderRawDetails(e));
+          renderModelStep(modelTrace.length - 1);
+          allGrid.appendChild(card);
         });
         stage.appendChild(allGrid);
       } else if (task === "yupana_simplify") {
